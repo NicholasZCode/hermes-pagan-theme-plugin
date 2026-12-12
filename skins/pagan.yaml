@@ -1,0 +1,42 @@
+# Pagan — companion CLI / TUI skin for Hermes Agent
+# Copy to ~/.hermes/skins/pagan.yaml and activate with:
+#   hermes config set display.skin pagan
+
+name: pagan
+description: "True black with antique gold, parchment text and quiet bronze: companion CLI/TUI skin for the Pagan Desktop theme plugin."
+
+colors:
+  background: "#000000"
+  banner_border: "#2a2a31"
+  banner_title: "#ece9e2"
+  banner_accent: "#c8a45e"
+  banner_dim: "#86827a"
+  banner_text: "#cfcac0"
+  ui_accent: "#c8a45e"
+  ui_primary: "#ece9e2"
+  ui_label: "#d6b46c"
+  ui_text: "#cfcac0"
+  ui_thinking: "#86827a"
+  ui_tool: "#c8a45e"
+  ui_ok: "#9fbf8a"
+  ui_error: "#e08b72"
+  ui_warn: "#d6b46c"
+  ui_border: "#2a2a31"
+  prompt: "#c8a45e"
+  input_rule: "#2a2a31"
+  status_bar_text: "#a39f96"
+  status_bar_good: "#9fbf8a"
+  status_bar_warn: "#d6b46c"
+  status_bar_bad: "#f0a48c"
+  status_bar_critical: "#e08b72"
+  completion_menu_bg: "#070708"
+  completion_menu_current_bg: "#16161a"
+  completion_menu_meta_bg: "#050506"
+  syntax_string: "#b8d6a4"
+  syntax_number: "#ecd08f"
+  syntax_keyword: "#c8a45e"
+  syntax_comment: "#5c5850"
+  diff_added: "#9fbf8a"
+  diff_removed: "#e08b72"
+  diff_added_word: "#243318"
+  diff_removed_word: "#3d1d14"

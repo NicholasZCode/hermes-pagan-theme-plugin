@@ -1,0 +1,17 @@
+name: pagan
+version: "0.1.0"
+manifest_version: 2
+description: >-
+  Pagan theme for Hermes Desktop, ported from Mercury's Pagan skin (v3 + Quicksilver): true black
+  with antique gold (Light) or quicksilver (Dark), Cormorant, EB Garamond and Cinzel, HERMES in
+  spaced capitals with a boxed capital on his first reply, steps on a hairline spine, a breathing
+  approval card with the caduceus seal, the monad Send/Stop, "Speak, friend." on every new chat,
+  the staff and crown dividing the conversation, the ouroboros presence while he works, and
+  Quicksilver motion on send, new chat and landing. Portal shell.
+author: NicholasZCode
+license: MIT
+homepage: https://github.com/NicholasZCode/hermes-pagan-theme-plugin
+requires_hermes: ">=0.23.1"
+tags: [desktop, theme, pagan, mercury, gold, black, serif, appearance, animation]
+provides_tools: []
+provides_hooks: []

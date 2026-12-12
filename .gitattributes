@@ -1,0 +1,6 @@
+# Store and check out text as LF on every platform so Windows edits and the esbuild bundle
+# (always LF) never show phantom line-ending diffs.
+* text=auto eol=lf
+
+*.jpg binary
+*.png binary
