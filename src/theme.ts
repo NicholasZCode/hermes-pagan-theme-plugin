@@ -4,7 +4,7 @@ import type {
   DesktopThemeColors,
   DesktopThemeTypography
 } from '@hermes/plugin-sdk'
-import { accentsFor, PLUGIN_LABEL, THEME_NAME, type ToneChoice } from './logic'
+import { accentsFor, PLUGIN_LABEL, THEME_NAME, type Tone } from './logic'
 
 /*
  * Mercury Pagan v3 + Quicksilver (MERCURY/shell/theme/pagan.css) for Hermes Desktop.
@@ -20,17 +20,28 @@ import { accentsFor, PLUGIN_LABEL, THEME_NAME, type ToneChoice } from './logic'
  */
 
 const SERIF = "'Cormorant Garamond', 'Cormorant', Georgia, serif"
-const BOOK = "'EB Garamond', 'Cormorant Garamond', Georgia, serif"
+/** The thin Garamond for reading and UI alike (Cormorant's light strokes, set a size up). */
+const BOOK = "'Cormorant Garamond', 'Cormorant', 'EB Garamond', Georgia, serif"
 const CAPS = "'Cinzel', 'Cormorant Garamond', Georgia, serif"
 const SANS = "'Inter', 'Mona Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
 const MONO = "'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace"
 
+/** Pagan reads as a book: the serif is the UI face too, the sans only a fallback. Code stays mono.
+ *  Cormorant's small x-height reads about a fifth smaller than Desktop's sans, so every UI type step
+ *  is set up by TYPE_SCALE (on top of Desktop's own chat text scale and window zoom). */
+export const TYPE_SCALE = 1.2
+const UI_SERIF = `${BOOK}, ${SANS}`
+
 export const PAGAN_TYPOGRAPHY: DesktopThemeTypography = {
-  fontSans: SANS,
+  fontSans: UI_SERIF,
   fontMono: MONO,
   fontUrl:
-    'https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500&family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@300;400;500;600&display=swap'
+    'https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500&family=EB+Garamond:ital,wght@0,400;0,500;1,400&family=Inter:wght@300;400;500;600&display=swap'
 }
+
+/** The ash grey of the panes either side of the chat (chat list, side panel) and the tab header;
+ *  the rail and the chat itself are true black. Opaque, so it never depends on the window's tint. */
+export const ASH = '#0b0b0b'
 
 /** Ink on an accent fill: near-black for both gold and silver. */
 const ON_ACCENT = '#0a0906'
@@ -59,7 +70,7 @@ export function buildColors(accent: string): DesktopThemeColors {
     composerRing: accent,
     destructive: '#e08b72',
     destructiveForeground: ON_ACCENT,
-    sidebarBackground: '#000000',
+    sidebarBackground: ASH,
     sidebarBorder: '#1a1a1f',
     userBubble: '#0e0e11',
     userBubbleBorder: '#2a2a31'
@@ -97,6 +108,8 @@ export const P = `:root:root[data-shell='portal'][data-custom-skin]:is([data-her
 const RUNNING = `:has([data-slot=tool-glyph] [role=status])`
 /** The landing composer, as Desktop's own rule names it (beats its `content: none`). */
 const DOCK = `[data-chat-landing='true'] [data-slot='composer-dock'][data-redesigned-composer]:not([data-popped-out])`
+/** Chat rows that wear the ribbon: the open chat, and any chat he's working in or that needs you. */
+const RIBBON = `.portal-session-row:is([aria-current=page], [data-working], :has(> [data-slot=session-status][data-state='needs-input']))`
 /** The pane the overlays live in, while the staff divides it. */
 const STAFF = `[data-chat-surface][data-pagan-staff]:not([data-chat-landing='true'])`
 
@@ -108,7 +121,9 @@ const STILL = (scope: string) => `${[
   `[data-slot=tool-block][data-tool-row]::after`,
   `[data-slot=tool-block][data-tool-row] [data-slot=tool-title] > span`,
   `[data-slot=tool-approval-stack] [data-slot=card-stack] > *`,
+  `.portal-session-row::after`,
   `${DOCK}::before`,
+  `${DOCK}::after`,
   `#pagan-fx, #pagan-fx *, #pagan-fx *::before, #pagan-fx *::after`
 ]
   .flatMap(sel => sel.split(', '))
@@ -131,9 +146,26 @@ ${P} {
   --pg-caduceus: ${CADUCEUS};
   --pg-pos: 0.5;
   --pg-gap: 26px;
+  --pg-type: ${TYPE_SCALE};
+  --pg-ash: ${ASH};
+
+  /* Every UI type step a size up for the serif (Desktop: type.css). */
+  --portal-type-section-size: calc(0.875rem * var(--pg-type));
+  --portal-type-body-size: calc(0.875rem * var(--pg-type));
+  --portal-type-ui-size: calc(0.875rem * var(--pg-type));
+  --portal-type-meta-size: calc(0.75rem * var(--pg-type));
+  --portal-type-micro-size: calc(0.75rem * var(--pg-type));
+  --portal-type-keycap-size: calc(0.6875rem * var(--pg-type));
+  --portal-type-composer-size: calc(0.9375rem * var(--pg-type));
+  --portal-type-composer-line: calc(1.375rem * var(--pg-type));
+  --portal-type-compact-size: calc(0.8125rem * var(--pg-type));
+  --portal-type-caption-size: calc(0.75rem * var(--pg-type));
+  --portal-type-chip-size: calc(0.75rem * var(--pg-type));
+  --portal-type-display-sm-size: calc(1.25rem * var(--pg-type));
 
   --portal-font-display: ${SERIF};
-  --portal-font-body: var(--dt-font-chosen, 'Inter'), var(--dt-font-sans);
+  --portal-font-body: var(--dt-font-chosen, 'Cormorant Garamond'), ${UI_SERIF};
+  --portal-font-signal: var(--dt-font-chosen, 'Cormorant Garamond'), ${UI_SERIF};
   --portal-weight-display: 500;
   --portal-tracking-display: 0.01em;
   --portal-tracking-title: 0.01em;
@@ -159,9 +191,9 @@ ${P} {
   --portal-surface-stage-veil: transparent !important;
   --portal-surface-stage-veil-conversation: transparent !important;
   --portal-page-background: #000;
-  --portal-sidebar-background: #000;
-  --portal-sidebar-panel-background: #000;
-  --portal-page-sidebar-background: #000;
+  --portal-sidebar-background: var(--pg-ash);
+  --portal-sidebar-panel-background: var(--pg-ash);
+  --portal-page-sidebar-background: var(--pg-ash);
   --portal-rail-fill: #000;
   --portal-composer-fill: #070708;
   --portal-surface-chrome: #050506;
@@ -177,6 +209,15 @@ ${P} {
   --portal-status-online: var(--pg-acc);
   --portal-status-attention: #d6b46c;
   --portal-status-error-ink: #e08b72;
+
+  /* Desktop's brand blue (links, badges, toggles, focus rings) wears the Pagan accent instead. */
+  --portal-raw-accent: var(--pg-acc);
+  --portal-raw-accent-on: ${ON_ACCENT};
+  --portal-raw-accent-ink-light: var(--pg-acc);
+  --portal-raw-accent-ink-dark: var(--pg-acc);
+  --portal-text-brand: var(--pg-acc);
+  --portal-surface-brand: var(--pg-acc);
+  --portal-text-on-brand: ${ON_ACCENT};
 }
 
 /* Silver (Quicksilver): starlight on accent marks only, never on text or surfaces. */
@@ -220,27 +261,109 @@ ${P} [data-slot=global-nav] .portal-nav-row { border-radius: 2px; }
 ${P} [data-slot=global-nav] .portal-nav-row[aria-current=page] { box-shadow: inset 0 0 0 1px var(--pg-acc-dim); background: #070708; color: #ece9e2; }
 ${P} [data-slot=rail-divider] { height: 3px; border-top: 1px solid #2a2a31; border-bottom: 1px solid #2a2a31; background: none; opacity: 1; }
 
-/* Chat list: spaced capitals, roman numerals, a ribbon bookmark on the open chat. */
-${P} .portal-sidebar-wordmark { font: 500 12px/1 var(--pg-caps); letter-spacing: 0.32em; text-transform: uppercase; color: #a39f96; }
+/* Chat list: spaced capitals and a ribbon bookmark. No row numbers and no status dot: the titles get
+   the room, and the ribbon carries the state. It stands on the open chat, breathes on a chat he is
+   working in, and flashes on one that needs you. A project's chats hang from the folder on a
+   hairline; the chats outside any project sit under their own CHATS rule. */
+${P} .portal-sidebar-wordmark { font: 500 calc(12px * var(--pg-type))/1 var(--pg-caps); letter-spacing: 0.32em; text-transform: uppercase; color: #a39f96; }
 ${P} .portal-sidebar [data-slot=agent-heading][data-active-agent] { --portal-agent-card-rule: var(--pg-acc-dim); }
-${P} [data-slot=portal-project-group], ${P} [data-slot=agent-group], ${P} .portal-sidebar-content { counter-reset: pg-row; }
-${P} :has(> [data-slot=row-button]) { counter-increment: pg-row; position: relative; }
-${P} [data-slot=row-button] [data-slot=session-title] { font-size: 13.5px; }
-${P} :has(> [data-slot=row-button]) > [data-slot=session-row-leading]::before {
-  content: counter(pg-row, upper-roman); display: inline-block; min-width: 20px; margin-right: 6px; text-align: right;
-  font: 500 10px/1 var(--pg-caps); letter-spacing: 0.04em; color: #86827a;
+${P} .portal-session-row > [data-slot=session-status] { display: none; }
+${P} [data-slot=row-button] [data-slot=session-title] { font-size: calc(var(--portal-type-ui-size) * 1.04); font-weight: 500; }
+${P} .portal-project-row .portal-project-name { font-weight: 600; letter-spacing: 0.01em; }
+${P} .portal-project-group[data-open] > .portal-project-item .portal-project-row svg:first-child { color: var(--pg-acc); }
+${P} .portal-project-chats { position: relative; margin-left: 18px; padding-left: 6px !important; }
+${P} .portal-project-chats::before {
+  content: ''; position: absolute; left: 0; top: 2px; bottom: 8px; width: 1px;
+  background: linear-gradient(var(--pg-acc-dim), color-mix(in srgb, var(--pg-acc-dim) 25%, transparent));
 }
-${P} :has(> [data-slot=row-button])[aria-current=page] > [data-slot=session-row-leading]::before { color: var(--pg-acc); }
-${P} :has(> [data-slot=row-button])[aria-current=page]::after {
-  content: ''; position: absolute; left: auto; bottom: auto; right: 4px; top: -3px; width: 8px; height: 22px;
-  background: var(--pg-acc); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 72%, 0 100%); filter: var(--pg-star); pointer-events: none;
+${P} .portal-project-chats .portal-session-row::before {
+  content: ''; position: absolute; inset: auto; left: -6px; top: 50%; width: 8px; height: 1px; border-radius: 0;
+  background: var(--pg-acc-dim); opacity: 0.7; z-index: 0;
 }
-${P} :has(> [data-slot=row-button])[aria-current=page] > [data-slot=session-meta] { margin-right: 12px; }
+${P} .portal-agent-projects + .portal-session-list:has([data-slot=row-button]) { margin-top: 14px; }
+${P} .portal-agent-projects + .portal-session-list:has([data-slot=row-button])::before {
+  content: '▾\\2002 Chats'; display: flex; align-items: center; gap: 10px; margin: 0 0 6px 12px; padding: 4px 0;
+  font: 500 calc(10px * var(--pg-type))/1 var(--pg-caps); letter-spacing: 0.3em; text-transform: uppercase; color: #86827a;
+  background: linear-gradient(#2a2a31, #2a2a31) right center / calc(100% - 7em) 1px no-repeat;
+  cursor: pointer; transition: color 0.15s ease;
+}
+/* Folded (the header toggles it; see overlay.ts): only the open chat, if it is here, stays in view. */
+${P}[data-pagan-chats='folded'] .portal-agent-projects + .portal-session-list:has([data-slot=row-button])::before {
+  content: '▸\\2002 Chats\\2002 \\00B7\\2002 ' attr(data-pagan-count); background-size: calc(100% - 10em) 1px;
+}
+${P}[data-pagan-chats='folded'] .portal-agent-projects + .portal-session-list > :not(:has([aria-current=page])) { display: none !important; }
+/* The ribbon: Desktop's selected-fill layer (::after), reshaped and centred on the row. Drawn with
+   gradients rather than clipped, so its glow isn't cut away. */
+${P} ${RIBBON}::after {
+  content: ''; position: absolute; inset: auto; left: auto; right: 4px; top: 50%; margin-top: -11px; width: 8px; height: 22px;
+  border-radius: 0; z-index: 1; opacity: 1; pointer-events: none; transition: none;
+  background:
+    linear-gradient(var(--pg-acc), var(--pg-acc)) top / 100% 72% no-repeat,
+    linear-gradient(to bottom right, var(--pg-acc) 50%, transparent 50%) left bottom / 50% 28% no-repeat,
+    linear-gradient(to bottom left, var(--pg-acc) 50%, transparent 50%) right bottom / 50% 28% no-repeat;
+  filter: var(--pg-star);
+}
+${P} ${RIBBON} [data-slot=session-meta] { margin-right: 12px; }
+/* While a chat's turn is live, Desktop swaps its age for a status label (Working, Background job,
+   Needs input). The ribbon says that already: the label goes, and the title gets the room. */
+${P} .portal-session-row[data-working] [data-slot=session-meta] { display: none; }
+/* He's working: the ribbon glows and breathes (opacity only, so the compositor carries it). */
+${P} .portal-session-row[data-working]::after {
+  filter: drop-shadow(0 0 4px ${glow(75)}); will-change: opacity;
+  animation: pagan-ribbon-breathe 2.4s ease-in-out infinite;
+}
+/* He needs you: the ribbon flashes on and off. */
+${P} .portal-session-row:has(> [data-slot=session-status][data-state='needs-input'])::after {
+  filter: drop-shadow(0 0 5px ${glow(90)}); will-change: opacity;
+  animation: pagan-ribbon-flash 1.1s steps(1, end) infinite;
+}
 ${P} [data-slot=session-branch-tag] { border-radius: 1px; }
 ${P} [data-tone=brand] { color: var(--pg-acc); font-family: var(--pg-caps); letter-spacing: 0.1em; }
 
+/* Black and ash: the rail and the chat are true black; the chat list, the side panel (Overview,
+   Files, Review, Preview) and the chat's tab header are ash. All opaque: the window behind is a
+   translucent black (body rgba(0,0,0,.92)), so anything left clear reads as a muddy in-between. */
+${P} [data-slot=global-nav].portal-rail { background: #000; }
+/* The window's floor (the footer strip with the status chips) and every other bit of canvas. */
+${P}, ${P} body, ${P} [data-contrib-shell] { background: #000 !important; }
+${P} [data-tree-group][data-window-end]:not([data-window-start], [data-pane-host], [data-composer-owner], [data-zone-pane='sessions']):not(:has([data-chat-surface])) {
+  background: var(--pg-ash) !important;
+}
+${P} [data-tree-group][data-window-end]:not([data-window-start], [data-pane-host], [data-composer-owner], [data-zone-pane='sessions']):not(:has([data-chat-surface])) > [data-panel-header]::before { background: var(--pg-ash); }
+${P} [data-tree-group]:has([data-chat-surface]):not([data-zone-pane='sessions']) { background: #000; }
+${P} [data-tree-group]:has([data-chat-surface]):not([data-zone-pane='sessions']) > [data-panel-header] { background-color: var(--pg-ash); }
+${P} .portal-overview :is(h1, h2, [class*=title]) { font-family: var(--pg-serif); }
+
 /* The open tab's title in the serif. */
-${P} [data-zone-tabstrip] [data-slot=pane-tab][data-active=true] [data-slot=pane-tab-label] { font: 500 16px/1.1 var(--pg-serif); letter-spacing: 0.01em; }
+${P} [data-zone-tabstrip] [data-slot=pane-tab][data-active=true] [data-slot=pane-tab-label] { font: 500 calc(15px * var(--pg-type))/1.1 var(--pg-serif); letter-spacing: 0.01em; }
+
+/* The whole conversation runs a size up for the serif (Desktop: thread/redesign.css, styles.css). */
+${P} :is([data-slot='aui_thread-content'], [data-room-transcript]) {
+  --conversation-text-base-size: calc(0.875rem * var(--pg-type));
+  --conversation-tool-base-size: calc(0.75rem * var(--pg-type));
+  --conversation-caption-base-size: calc(0.75rem * var(--pg-type));
+}
+${P} [data-redesigned-composer] [data-slot='composer-rich-input'] { --conversation-text-base-size: calc(0.875rem * var(--pg-type)); }
+
+/* Long prompts fold to five lines, SHOW ALL under them (the overlay measures them, remembers the ones
+   you open, and keeps the click on that line from opening Desktop's editor). */
+${P} [data-slot=aui_user-message-root][data-pagan-fold='closed'] [data-slot=aui_user-message-text] {
+  max-height: 5lh; overflow: hidden;
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 1.6lh), transparent); mask-image: linear-gradient(#000 calc(100% - 1.6lh), transparent);
+}
+${P} [data-slot=aui_user-message-root][data-pagan-fold] :has(> [data-slot=aui_user-message-text])::after {
+  content: 'Show all \\25BE'; display: block; padding-top: 8px; text-align: right; cursor: pointer;
+  font: 500 11px/1 var(--pg-caps); letter-spacing: 0.22em; text-transform: uppercase; color: var(--pg-acc);
+}
+${P} [data-slot=aui_user-message-root][data-pagan-fold='open'] :has(> [data-slot=aui_user-message-text])::after { content: 'Show less \\25B4'; }
+${P} [data-slot=aui_user-message-root][data-pagan-fold] :has(> [data-slot=aui_user-message-text]):hover::after { text-shadow: 0 0 10px ${glow(60)}; }
+
+/* One continuous transcript: your prompt is never pinned over the reply, clamped or faded, and the
+   reply is never clipped under it (Desktop: store/prompt-pin.ts, thread/use-sticky-prompt-clip.ts). */
+${P} [data-slot=aui_user-message-root] { position: relative !important; top: auto !important; }
+${P} .sticky-human-clamp { max-height: none !important; overflow: visible !important; cursor: auto; -webkit-mask-image: none !important; mask-image: none !important; }
+${P} [data-sticky-prompt-clip] { clip-path: none !important; }
+${P} [data-slot='aui_sticky-prompt-edge'] { display: none !important; }
 
 /* Your turns: no bubble, set right. */
 ${P} [data-slot=aui_user-message-root] .composer-human-message {
@@ -251,9 +374,10 @@ ${P} [data-slot=aui_user-message-root] [data-slot=aui_user-message-text] { text-
 /* His turns: HERMES, Garamond, gold lozenges, and the boxed capital on his first reply. */
 ${P} [data-slot=aui_response-group]::before {
   content: 'Hermes'; display: block; margin: 2px 0 10px;
-  font: 500 14px/1 var(--pg-serif); letter-spacing: 0.34em; text-transform: uppercase; color: var(--pg-acc); text-shadow: var(--pg-star-text);
+  font: 600 calc(13px * var(--pg-type))/1 var(--pg-serif); letter-spacing: 0.34em; text-transform: uppercase; color: var(--pg-acc); text-shadow: var(--pg-star-text);
 }
-${P} .aui-md { font-family: var(--pg-book); font-size: calc(var(--conversation-text-font-size) * 1.12); color: #e6e2da; }
+${P} .aui-md { font-family: var(--pg-book); font-size: calc(var(--conversation-text-font-size) * 1.06); font-weight: 400; line-height: 1.55; color: #e6e2da; }
+${P} [data-slot=aui_user-message-text] { font-family: var(--pg-book); font-weight: 400; }
 ${P} .aui-md ul { list-style: none; padding-left: 18px; }
 ${P} .aui-md ul > li { position: relative; }
 ${P} .aui-md ul > li::before { content: ''; position: absolute; left: -15px; top: 0.66em; width: 5px; height: 5px; background: var(--pg-acc); transform: rotate(45deg); }
@@ -283,7 +407,7 @@ ${P} [data-slot=tool-block][data-tool-row]${RUNNING} [data-slot=tool-title] > sp
   font: italic 400 calc(var(--conversation-tool-font-size) * 1.2) var(--pg-serif);
   background: linear-gradient(100deg, #ece9e2 40%, #fff 50%, #ece9e2 60%); background-size: 300% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent; mask-image: none !important;
-  animation: pagan-sheen 2.6s linear infinite;
+  animation: pagan-sheen 2.6s steps(40) infinite;
 }
 ${P} [data-slot=tool-duration], ${P} [data-slot=activity-timer] { font-family: var(--dt-font-mono); }
 ${P} [data-slot=aui_turn-work-summary] [data-slot=disclosure-row-toggle] {
@@ -318,6 +442,8 @@ ${P} [data-slot=coding-status-folder]::before { content: '△ '; color: var(--pg
 ${P} [data-testid=model-pill] > span:first-child::before { content: '☉ '; color: var(--pg-acc); font-family: var(--pg-serif); }
 ${P} [data-testid=reasoning-pill] > span:first-child::before { content: '☽ '; color: var(--pg-acc); font-family: var(--pg-serif); }
 ${P} [data-slot=composer-surface] { border-color: #2a2a31; }
+/* The edge under the command bar: black into the accent (Desktop paints blue, red, yellow). */
+${P} .portal-composer-edge { background: linear-gradient(to right, #000, var(--pg-acc-dim) 55%, var(--pg-acc)); }
 ${P} [data-slot=composer-root]:focus-within [data-slot=composer-surface] { border-color: var(--pg-acc-dim); box-shadow: 0 -14px 30px -18px ${glow(55)}; }
 ${P} :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk) {
   position: relative; background: transparent !important; color: var(--pg-acc) !important; box-shadow: inset 0 0 0 2px var(--pg-acc); filter: var(--pg-star);
@@ -326,22 +452,25 @@ ${P} :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk) > 
 ${P} :is(.portal-composer-send, .portal-composer-talk)::after { content: ''; position: absolute; inset: 26%; border-radius: 50%; background: var(--pg-acc); }
 ${P} .portal-composer-stop::after { content: ''; position: absolute; inset: 32%; border-radius: 1px; background: var(--pg-acc); }
 
-/* New chat: ☿ and "Speak, friend." painted above the centred composer on every landing. Desktop prints
-   its own greeting only for newcomers; that one is hidden, and its check-in card still wins when due. */
+/* New chat: ☿ and a Hermetic principle (a fresh one each new chat, --pg-principle from the overlay)
+   painted above the centred composer on every landing. Desktop prints its own greeting only for
+   newcomers; that one is hidden, and its check-in card still wins when due. */
 ${P} [data-chat-landing='true'] .discovery-landing-greeting[data-moment] { display: none; }
 ${P} ${DOCK}::before, ${P} ${DOCK}::after {
   position: static; inset: auto; z-index: auto; display: block; height: auto; background: none;
   -webkit-mask-image: none; mask-image: none; text-align: center; pointer-events: none;
 }
+/* The caduceus crown stands here: the overlay draws it (the same node that heads the staff in a
+   conversation, so New chat and Send can carry it between the two); this only keeps its room. */
 ${P} ${DOCK}::before {
-  content: '☿'; order: -2; margin-bottom: 14px;
-  font: 400 60px/1 var(--pg-serif); color: var(--pg-acc); text-shadow: var(--pg-star-text);
-  animation: pagan-glow 5s ease-in-out infinite;
+  content: ''; order: -2; width: 120px; height: 80px; margin: 0 auto 12px;
 }
 ${P} ${DOCK}::after {
-  content: 'Speak, friend.'; order: -1; margin-bottom: 26px;
-  font: 400 34px/1.1 var(--portal-font-body); letter-spacing: -0.01em; color: #ece9e2;
+  content: var(--pg-principle, 'As above, so below; as below, so above.'); order: -1;
+  box-sizing: border-box; width: 100%; max-width: 620px; margin: 0 auto 26px; padding: 0 24px;
+  font: italic 400 31px/1.25 var(--pg-serif); letter-spacing: 0.005em; color: #ece9e2; text-wrap: balance;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.04), 0 -1px 0 rgba(0, 0, 0, 0.9);
+  animation: pagan-greet 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 ${P} ${DOCK}:has(> .discovery-landing-greeting:not([data-moment]))::before,
 ${P} ${DOCK}:has(> .discovery-landing-greeting:not([data-moment]))::after { content: none; }
@@ -349,13 +478,20 @@ ${P} ${DOCK}:has(> .discovery-landing-greeting:not([data-moment]))::after { cont
 ${P} [data-slot=portal-status-bar] { background: #000; }
 
 @keyframes pagan-pulse { 50% { opacity: 0.4; } }
+@keyframes pagan-ribbon-breathe { 50% { opacity: 0.4; } }
+@keyframes pagan-ribbon-flash { 50% { opacity: 0; } }
+/* The text sheens step (15 a second): each step repaints the text, which a smooth 60 would do
+   every frame while he works. */
 @keyframes pagan-sheen { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @keyframes pagan-breathe { 50% { box-shadow: 0 0 0 1px ${glow(25)}, 0 0 30px -6px ${glow(45)}; } }
+@keyframes pagan-greet { from { opacity: 0; transform: translateY(10px); filter: blur(3px); } }
 @keyframes pagan-glow { 50% { text-shadow: 0 0 22px ${glow(35)}; } }
 `
 
 /* ─────────────────── Tier III: the staff layout and the presence's room ─────────────────── */
 const STAFF_LAYOUT = `
+/* Room under the crown, which stands inside the chat at the head of the staff. */
+${P} ${STAFF} [data-slot=aui_thread-content] { padding-top: 52px; }
 ${P} ${STAFF} [data-slot=aui_user-message-root] {
   padding-right: calc((1 - var(--pg-pos)) * (100% - 2rem) + 2rem + var(--pg-gap)) !important;
 }
@@ -401,17 +537,25 @@ ${F} button { margin: 0; padding: 0; border: 0; background: none; color: inherit
 ${F} button:focus-visible { outline: 1px dashed var(--pg-acc); outline-offset: 3px; }
 ${F} .staff { width: 2px; margin-left: -1px; background: var(--pg-acc); opacity: 0.85; filter: var(--pg-star); }
 ${F} .flow { width: 4px; margin-left: -2px; height: 120px; background: linear-gradient(transparent, #fff, transparent); opacity: 0; }
-${F}[data-busy] .flow { animation: pagan-flow 2.4s linear infinite; }
+${F}[data-busy] .flow { animation: pagan-flow 2.4s linear infinite; will-change: transform, opacity; }
 ${F} .foot { width: 13px; height: 13px; margin: -6px 0 0 -6.5px; border: 2px solid var(--pg-acc); border-radius: 50%; background: #000; }
 ${F} .grab { width: 14px; margin-left: -7px; cursor: col-resize; }
 ${F} .crown { width: 64px; height: 42px; margin-left: -32px; color: var(--pg-acc); filter: var(--pg-star); }
 ${F} .crown svg { display: block; width: 100%; height: 100%; overflow: visible; }
+/* The landing crown breathes with a halo whose opacity alone animates (the compositor's job): a
+   pulsing drop-shadow filter repainted the crown every frame and slowed typing on the new-chat screen. */
+${F}[data-landing] .crown { pointer-events: none; }
+${F} .crown::before {
+  content: ''; position: absolute; inset: -18% -8%; z-index: -1; pointer-events: none; opacity: 0;
+  background: radial-gradient(closest-side, ${glow(32)}, transparent); will-change: opacity;
+}
+${F}[data-landing] .crown::before { animation: pagan-crown-glow 5s ease-in-out infinite; }
 ${F} .presence { display: flex; align-items: center; gap: 14px; position: absolute; }
 ${F} .presence[hidden] { display: none; }
 ${F} .ouro { position: relative; flex: none; width: 42px; height: 42px; color: var(--pg-acc); filter: var(--pg-star); }
-${F} .ouro svg { display: block; width: 42px; height: 42px; }
-${F} .ouro .spin { transform-origin: 20px 20px; animation: pagan-spin 7s linear infinite; }
-${F} .ouro .scales { transform-origin: 20px 20px; animation: pagan-spin 11s linear infinite reverse; }
+${F} .ouro svg { position: absolute; inset: 0; display: block; width: 42px; height: 42px; will-change: transform; }
+${F} .ouro .spin { animation: pagan-spin 7s linear infinite; }
+${F} .ouro .scales { animation: pagan-spin 11s linear infinite reverse; }
 ${F}[data-blocked] .ouro .spin, ${F}[data-blocked] .ouro .scales { animation-play-state: paused; }
 ${F}[data-blocked] .ouro { filter: drop-shadow(0 0 8px ${glow(80)}); }
 ${F} .who { display: flex; align-items: baseline; gap: 8px; color: #86827a; font: 12px/1 var(--portal-font-body); }
@@ -422,7 +566,7 @@ ${F} .act span {
   position: absolute; left: 0; top: 0; white-space: nowrap; font: italic 400 21px/1.2 var(--pg-serif);
   background: linear-gradient(100deg, #ece9e2 40%, #fff 50%, #ece9e2 60%); background-size: 300% 100%;
   -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: pagan-sheen 2.6s linear infinite, pagan-act-in 0.6s cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: pagan-sheen 2.6s steps(40) infinite, pagan-act-in 0.6s cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 ${F} .act span.out { animation: pagan-act-out 0.6s cubic-bezier(0.32, 0.72, 0, 1) both; }
 ${F}[data-blocked] .act span { background: none; color: var(--pg-acc); }
@@ -431,19 +575,20 @@ ${F} .spark, ${F} .bead { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; bo
 ${F} .trail { width: 2px; margin-left: -1px; background: linear-gradient(to bottom, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.95)); filter: drop-shadow(0 0 4px var(--pg-acc)); transform-origin: bottom; }
 ${F} .ping { width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 1.5px solid var(--pg-acc); border-radius: 50%; }
 ${F} .ghost { white-space: pre-wrap; color: #ece9e2; }
-${F} .half { overflow: hidden; }
-${F} .seam { width: 2px; margin-left: -1px; background: linear-gradient(#fff, var(--pg-acc)); filter: drop-shadow(0 0 8px var(--pg-acc)); transform-origin: bottom; }
-${F} .flare { width: 60px; height: 60px; margin: -30px 0 0 -30px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.9), ${glow(50)} 40%, transparent 70%); mix-blend-mode: screen; }
-${F} .sheen { background: linear-gradient(180deg, transparent, ${glow(14)} 50%, transparent); }
+${F} .old { overflow: hidden; }
+${F} .axis { width: 2px; margin-left: -1px; background: linear-gradient(#fff, var(--pg-acc) 30%); filter: drop-shadow(0 0 6px var(--pg-acc)); transform-origin: top; }
+${F} .prin { box-sizing: border-box; padding: 0 24px; text-align: center; font: italic 400 31px/1.25 var(--pg-serif); color: #ece9e2; text-wrap: balance; }
+${F} .presence.ghosted { pointer-events: none; }
 @keyframes pagan-flow { 0% { opacity: 0; transform: translateY(0); } 15%, 85% { opacity: 0.9; } 100% { opacity: 0; transform: translateY(var(--pg-fall, 500px)); } }
 @keyframes pagan-spin { to { transform: rotate(360deg); } }
+@keyframes pagan-crown-glow { 50% { opacity: 1; } }
 @keyframes pagan-act-in { from { opacity: 0; transform: translateY(12px); filter: blur(4px); } }
 @keyframes pagan-act-out { to { opacity: 0; transform: translateY(-12px); filter: blur(4px); } }
 `
 
 export const PAGAN_CUSTOM_CSS = `/* Pagan for Hermes Desktop */\n${TOKENS}\n${RESTYLE}\n${STAFF_LAYOUT}\n${FX}`
 
-export function buildPaganTheme(choice: ToneChoice): DesktopTheme {
+export function buildPaganTheme(choice: Tone): DesktopTheme {
   const { light, dark } = accentsFor(choice)
   return {
     name: THEME_NAME,

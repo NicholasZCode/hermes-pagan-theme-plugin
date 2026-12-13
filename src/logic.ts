@@ -12,10 +12,12 @@ export const GOLD = '#c8a45e'
 export const SILVER = '#cfd7de'
 
 export type Tone = 'gold' | 'silver'
-export type ToneChoice = 'auto' | Tone
+/** Sun (the default) paints gold from sunrise to sunset and silver through the night; Gold or Silver
+ *  locks the accent. */
+export type ToneChoice = 'sun' | Tone
 
-/** The staff may sit between 30% and 70% of the conversation's width. */
-export const STAFF_MIN = 0.3
+/** The staff may sit between 15% and 70% of the conversation's width. */
+export const STAFF_MIN = 0.15
 export const STAFF_MAX = 0.7
 /** Below this chat-pane width the staff steps aside and the conversation runs full width. */
 export const STAFF_MIN_PANE_PX = 900
@@ -27,11 +29,9 @@ export function isPaganThemeName(name: string | null | undefined): boolean {
   return normalized === THEME_NAME || normalized.startsWith(`${THEME_NAME}-accent-`)
 }
 
-/** The accent each Desktop mode paints with. Auto follows Mercury: gold in Light, silver in Dark. */
-export function accentsFor(choice: ToneChoice): { light: string; dark: string } {
-  if (choice === 'gold') return { light: GOLD, dark: GOLD }
-  if (choice === 'silver') return { light: SILVER, dark: SILVER }
-  return { light: GOLD, dark: SILVER }
+/** The accent each Desktop mode paints with: the tone in both Light and Dark. */
+export function accentsFor(choice: Tone): { light: string; dark: string } {
+  return choice === 'silver' ? { light: SILVER, dark: SILVER } : { light: GOLD, dark: GOLD }
 }
 
 function parseHex(hex: string): [number, number, number] | null {
@@ -120,4 +120,110 @@ export function chooseHost<T>(candidates: ReadonlyArray<HostCandidate<T>>): T | 
     visible.find(c => c.primary) ??
     visible[0]
   return pick ? pick.host : null
+}
+
+/* ───────────────────────── the new-chat orrery (orrery.ts) ───────────────────────── */
+
+/** The sky's entrance once the crown has landed: orbits ripple out, stars and horizon follow. */
+export const ENTRANCE_MS = 1400
+/** How long the orrery's canvas outlives the landing after a send. */
+export const SEND_MS = 1300
+
+/**
+ * The Axis choreography (ms). One mark, one line: the caduceus crown is the new chat's mark and the
+ * head of the staff, and it moves like a rook, one axis at a time, never on a diagonal.
+ *
+ *   New chat (from the landing appearing): the old chat sinks and the staff draws up into the crown;
+ *   the crown slides across the head of the chat to the centre, then descends to its seat above the
+ *   principle as the composer rises to meet it; then the sky ripples out of it.
+ *   Send (from the conversation appearing): your words lift, the planets align and gather into the
+ *   crown as it climbs straight up and the composer sinks; at the top it slides across to the
+ *   staff's place, and only then does the staff fire down from it, and a bead fall into the ouroboros.
+ */
+export const AXIS = {
+  /** New chat: the crown waits for the old staff to draw up into it. */
+  travelDelay: 460,
+  /** One leg along the head of the chat (skipped when the staff stands at the centre). */
+  slide: 380,
+  /** New chat: the crown's descent to its seat. */
+  descend: 620,
+  coldSkyAt: 250,
+  /** Send: the climb starts, and how long it takes. */
+  riseAt: 380,
+  climb: 600,
+  /** Send: the staff firing down from the crown once it has arrived. */
+  fire: 380,
+  beadMs: 620
+} as const
+
+/** A rook's move: the leg along the head of the chat only when there is somewhere to go. */
+export function rookLegs(dx: number, along: number = AXIS.slide): number {
+  return Math.abs(dx) < 4 ? 0 : along
+}
+
+/** Where the crown's jewel (the orb the planets circle) sits, as a fraction of the crown's height. */
+export const JEWEL_Y = 13 / 80
+/** Where the staff leaves the crown, as a fraction of the crown's height. */
+export const STEM_Y = 24.5 / 80
+/** The crown on the new-chat screen, and at the head of the staff. */
+export const LANDING_CROWN = { w: 120, h: 80 } as const
+export const STAFF_CROWN = { w: 64, h: 42 } as const
+
+export interface Body { glyph: string; name: string; day: string; metal: string; period: number }
+
+/** The six wanderers around Mercury, by their old days and metals (period in seconds per orbit). */
+export const BODIES: readonly Body[] = [
+  { glyph: '☽', name: 'Moon', day: 'Monday', metal: 'Silver', period: 9 },
+  { glyph: '♀', name: 'Venus', day: 'Friday', metal: 'Copper', period: 18 },
+  { glyph: '☉', name: 'Sun', day: 'Sunday', metal: 'Gold', period: 28 },
+  { glyph: '♂', name: 'Mars', day: 'Tuesday', metal: 'Iron', period: 44 },
+  { glyph: '♃', name: 'Jupiter', day: 'Thursday', metal: 'Tin', period: 70 },
+  { glyph: '♄', name: 'Saturn', day: 'Saturday', metal: 'Lead', period: 110 }
+]
+
+export const clamp01 = (v: number): number => Math.max(0, Math.min(1, v))
+export const easeOut = (t: number): number => 1 - Math.pow(1 - clamp01(t), 3)
+
+/** Syzygy: the angle a planet swings to at `t` (0..1), taking the short way to straight above. */
+export function syzygyAngle(angle: number, t: number, target = -Math.PI / 2): number {
+  const goal = target + Math.round((angle - target) / (2 * Math.PI)) * 2 * Math.PI
+  return angle + (goal - angle) * easeOut(t)
+}
+
+export const easeIn = (t: number): number => Math.pow(clamp01(t), 3)
+
+/**
+ * The sky during an Axis send, `ms` after the conversation appeared: the planets align first, the
+ * orbits and horizon go, the stars fade, then the planets gather into the rising crown (1 = in
+ * orbit, 0 = inside the crown).
+ */
+export function sendPhases(ms: number): { align: number; orbits: number; stars: number; gather: number } {
+  return {
+    align: easeOut(ms / 560),
+    orbits: 1 - easeOut(ms / 600),
+    stars: 1 - easeOut((ms - 300) / 900),
+    gather: 1 - easeIn((ms - 520) / 700)
+  }
+}
+
+/** Long prompts fold to this many lines, with SHOW ALL under them. */
+export const PROMPT_FOLD_LINES = 5
+
+/** True when a prompt `fullHeight` px tall runs past the fold (half a line of slack, so a prompt
+ *  of exactly five lines never folds to hide nothing). */
+export function promptFolds(fullHeight: number, lineHeight: number): boolean {
+  if (!(lineHeight > 0) || !Number.isFinite(fullHeight)) return false
+  return fullHeight > lineHeight * (PROMPT_FOLD_LINES + 0.5)
+}
+
+/** `#rgb`, `#rrggbb` or `rgb(a)(…)` as channels; null when unreadable. */
+export function rgbOf(value: string | null | undefined): [number, number, number] | null {
+  const v = (value ?? '').trim()
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v)
+  if (hex) {
+    const h = hex[1]!.length === 3 ? [...hex[1]!].map(c => c + c).join('') : hex[1]!
+    return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)) as [number, number, number]
+  }
+  const m = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(v)
+  return m ? [Math.round(Number(m[1])), Math.round(Number(m[2])), Math.round(Number(m[3]))] : null
 }

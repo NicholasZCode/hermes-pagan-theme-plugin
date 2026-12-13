@@ -1,7 +1,9 @@
 import { Badge, Button, haptic, Switch, useTheme } from '@hermes/plugin-sdk'
-import { type ReactNode, useSyncExternalStore } from 'react'
+import { type ReactNode, useEffect, useState, useSyncExternalStore } from 'react'
+import { currentPlace, detectPlace, effectiveTone, isDetecting, subscribeDaylight } from './daylight'
 import { isPaganThemeName, THEME_NAME } from './logic'
 import { DEFAULT_PREFS, getPrefs, type PaganPrefs, resetPrefs, subscribePrefs, TONE_CHOICES, updatePrefs } from './prefs'
+import { nextSunChange, parseLatLon, sunDay } from './sun'
 
 export function usePaganPrefs(): PaganPrefs {
   return useSyncExternalStore(subscribePrefs, getPrefs, getPrefs)
@@ -48,11 +50,120 @@ function Toggle({ k, label, hint }: { k: 'staff' | 'presence' | 'motion'; label:
   )
 }
 
+const fmtTime = (d: Date) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+const fmtPlace = (lat: number, lon: number) =>
+  `${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`
+
+/** Re-renders on daylight changes and once a minute, so the times and tone shown stay current. */
+function useDaylightTick(): number {
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const bump = () => setTick(t => t + 1)
+    const off = subscribeDaylight(bump)
+    const timer = window.setInterval(bump, 60_000)
+    return () => {
+      off()
+      window.clearInterval(timer)
+    }
+  }, [])
+  return tick
+}
+
+/** Today's sun, where it is reckoned from, and a place of your own. */
+function SunControls() {
+  useDaylightTick()
+  const prefs = usePaganPrefs()
+  const [draft, setDraft] = useState('')
+  const [error, setError] = useState('')
+  const now = new Date()
+  const place = currentPlace(now)
+  const tone = effectiveTone(now)
+  const next = nextSunChange(now, place)
+  const day = sunDay(now, place)
+  const today = day.polar
+    ? day.polar === 'day' ? 'The sun stays up today.' : 'The sun stays down today.'
+    : `Sunrise ${fmtTime(day.sunrise!)} · sunset ${fmtTime(day.sunset!)}.`
+  const where =
+    place.source === 'manual'
+      ? `Your place, ${fmtPlace(place.lat, place.lon)}.`
+      : place.source === 'detected'
+        ? `Near ${place.label || fmtPlace(place.lat, place.lon)}, found from your IP address.`
+        : `Estimated from your time zone${place.label ? ` (${place.label})` : ''}${isDetecting() ? '; locating…' : ''}.`
+  const save = () => {
+    const parsed = parseLatLon(draft)
+    if (!parsed) {
+      setError('Enter latitude, longitude, e.g. 41.02, -84.05')
+      return
+    }
+    haptic?.('tap')
+    setError('')
+    setDraft('')
+    updatePrefs({ place: parsed })
+  }
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingLeft: 12, borderLeft: '1px solid var(--ui-border, rgba(127,127,127,.3))' }}>
+      <span style={{ ...text.primary, fontSize: '0.8125rem' }}>
+        Now {tone}
+        {next ? `, ${next.to} at ${next.to === 'gold' ? 'sunrise' : 'sunset'} ${fmtTime(next.at)}` : ''}.
+      </span>
+      <span style={text.secondary}>
+        {today} {where}
+      </span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+        <input
+          aria-label="Latitude, longitude"
+          onChange={e => setDraft(e.currentTarget.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') save()
+          }}
+          placeholder={prefs.place ? fmtPlace(prefs.place.lat, prefs.place.lon) : 'Latitude, longitude'}
+          style={{
+            flex: '1 1 160px', minWidth: 0, padding: '5px 8px', borderRadius: 4, font: 'inherit', fontSize: '0.8125rem',
+            color: 'var(--ui-text-primary)', background: 'transparent', border: '1px solid var(--ui-border, rgba(127,127,127,.35))'
+          }}
+          value={draft}
+        />
+        <Button disabled={!draft.trim()} onClick={save} size="sm" variant="secondary">
+          Set place
+        </Button>
+        {prefs.place ? (
+          <Button
+            onClick={() => {
+              haptic?.('tap')
+              updatePrefs({ place: null })
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            Find automatically
+          </Button>
+        ) : (
+          <Button
+            disabled={isDetecting()}
+            onClick={() => {
+              haptic?.('tap')
+              void detectPlace(true)
+            }}
+            size="sm"
+            variant="ghost"
+          >
+            Locate again
+          </Button>
+        )}
+      </div>
+      {error ? <span style={{ ...text.secondary, color: 'var(--ui-text-danger, #e08b72)' }}>{error}</span> : null}
+    </div>
+  )
+}
+
 export function PaganControls() {
   const prefs = usePaganPrefs()
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <Row hint="Auto follows Mercury: gold in Light mode, silver in Dark. Both sit on true black." label="Accent">
+      <Row
+        hint="Sun paints gold from sunrise to sunset and silver (Quicksilver’s starlight) through the night. Gold or Silver locks it."
+        label="Accent"
+      >
         <div style={{ display: 'flex', gap: 6 }}>
           {TONE_CHOICES.map(([id, label]) => (
             <Button
@@ -69,6 +180,7 @@ export function PaganControls() {
           ))}
         </div>
       </Row>
+      {prefs.tone === 'sun' ? <SunControls /> : null}
       <Toggle
         hint="Your turns left of a line, his right. Drag it to move; click the crown to re-centre. Steps aside in panes under 900px."
         k="staff"
