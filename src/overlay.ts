@@ -24,6 +24,20 @@ import {
 function show(el: HTMLElement | null | undefined, visible: boolean): void {
   if (el && el.hidden === visible) el.hidden = !visible
 }
+
+function setAttr(el: Element | null | undefined, name: string, on: boolean): void {
+  if (el && el.hasAttribute(name) !== on) el.toggleAttribute(name, on)
+}
+
+type LayoutProp = 'left' | 'top' | 'width' | 'height' | 'marginLeft' | 'visibility'
+
+function setStyle(el: HTMLElement | null | undefined, prop: LayoutProp, val: string): void {
+  if (el && el.style[prop] !== val) el.style[prop] = val
+}
+
+function setVar(el: HTMLElement | null | undefined, name: string, val: string): void {
+  if (el && el.style.getPropertyValue(name) !== val) el.style.setProperty(name, val)
+}
 import { nextPrinciple, PRINCIPLE_VAR, principleCssValue } from './greeting'
 import { landingMayChange, paganOrrery } from './orrery'
 import { getPrefs, subscribePrefs, updatePrefs } from './prefs'
@@ -123,6 +137,9 @@ class PaganOverlay {
    *  every tick, and an inserted node makes the browser re-check every :has() rule up the page
    *  (Desktop's and the theme's): ~1,000 elements restyled 30 times a second while he worked. */
   private clockText: Text | null = null
+  /** Permanent <span> and Text node inside .act so say() updates text in place without childList churn. */
+  private actSpan: HTMLSpanElement | null = null
+  private actText: Text | null = null
   /** The command bar the staff ends at: its height changing (a longer draft) moves the staff's foot. */
   private barWatch: ResizeObserver | null = null
   private watchedBar: Element | null = null
@@ -216,15 +233,6 @@ class PaganOverlay {
 
     this.cleanups.push(ctx.addEventListener(window, 'resize', () => this.kick()))
     this.cleanups.push(ctx.addEventListener(document, 'scroll', () => this.kick(), { capture: true, passive: true }))
-    // The draft as typed. Reading innerText here lays the composer out inside the input event, while
-    // the frame is still waiting for its vsync, so the frame that shows the letter has less left to
-    // do: measured ~10ms sooner per key than reading it only on send.
-    this.cleanups.push(
-      ctx.addEventListener(document, 'input', (event: Event) => {
-        const target = event.target instanceof Element ? event.target.closest('[data-slot=composer-rich-input], textarea') : null
-        if (target) this.lastDraft = (target as HTMLElement).innerText ?? (target as HTMLTextAreaElement).value ?? ''
-      }, true)
-    )
     // SHOW ALL / SHOW LESS under a folded prompt. The prompt is Desktop's edit button (it opens the
     // editor on click and primes it on pointerdown), so a hit on the fold line is kept from it.
     for (const type of ['pointerdown', 'mousedown']) {
@@ -251,13 +259,25 @@ class PaganOverlay {
           updatePrefs({ chatsFolded: !getPrefs().chatsFolded })
           return
         }
-        if (event.target instanceof Element && event.target.closest(SURFACE)) this.origin = event.target
+        if (event.target instanceof Element) {
+          const sendBtn = event.target.closest('.portal-composer-send, .portal-composer-queue')
+          if (sendBtn) {
+            const input = sendBtn.closest(SURFACE)?.querySelector<HTMLElement>('[data-slot=composer-rich-input], textarea')
+            if (input) this.lastDraft = ((input as HTMLTextAreaElement).value ?? input.textContent ?? '').trim()
+          }
+          if (event.target.closest(SURFACE)) this.origin = event.target
+        }
         if (isExplicitNewChatTarget(event.target)) this.newChat()
       }, true)
     )
     this.cleanups.push(
       ctx.addEventListener(window, 'keydown', (event: Event) => {
-        if (!(event instanceof KeyboardEvent) || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return
+        if (!(event instanceof KeyboardEvent)) return
+        if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.target instanceof Element) {
+          const input = event.target.closest<HTMLElement>('[data-slot=composer-rich-input], textarea')
+          if (input) this.lastDraft = ((input as HTMLTextAreaElement).value ?? input.textContent ?? '').trim()
+        }
+        if (event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return
         const key = event.key.toLowerCase()
         if (key === 'n' || key === 't') this.newChat()
       }, true)
@@ -315,6 +335,7 @@ class PaganOverlay {
     root.removeAttribute('data-pagan-chats')
     for (const el of document.querySelectorAll('[data-pagan-count]')) el.removeAttribute('data-pagan-count')
     for (const el of document.querySelectorAll('[data-pagan-fold]')) el.removeAttribute('data-pagan-fold')
+    for (const el of document.querySelectorAll('[data-pagan-zone]')) el.removeAttribute('data-pagan-zone')
     this.holds = { staff: 0, presence: 0 }
     this.leaving = null
     this.seat = null
@@ -403,6 +424,10 @@ class PaganOverlay {
     )
     this.clockText = document.createTextNode('')
     this.parts.time!.appendChild(this.clockText)
+    this.actSpan = document.createElement('span')
+    this.actText = document.createTextNode('')
+    this.actSpan.appendChild(this.actText)
+    this.parts.act!.appendChild(this.actSpan)
     this.wireStaff()
   }
 
@@ -412,6 +437,8 @@ class PaganOverlay {
     this.zone = null
     this.parts = {}
     this.clockText = null
+    this.actSpan = null
+    this.actText = null
     this.line = ''
   }
 
@@ -454,9 +481,36 @@ class PaganOverlay {
     }
   }
 
+  /** Stamp data-pagan-zone="chat" / "panel" on [data-tree-group] so CSS avoids top-level :has(). */
+  private stampZones(): void {
+    for (const el of document.querySelectorAll<HTMLElement>('[data-tree-group]')) {
+      const isSessions = el.getAttribute('data-zone-pane') === 'sessions'
+      const hasChat = Boolean(el.querySelector(SURFACE))
+      let want: 'chat' | 'panel' | null = null
+      if (!isSessions && hasChat) {
+        want = 'chat'
+      } else if (
+        !isSessions &&
+        !hasChat &&
+        el.hasAttribute('data-window-end') &&
+        !el.hasAttribute('data-window-start') &&
+        !el.hasAttribute('data-pane-host') &&
+        !el.hasAttribute('data-composer-owner')
+      ) {
+        want = 'panel'
+      }
+      if (want === null) {
+        if (el.hasAttribute('data-pagan-zone')) el.removeAttribute('data-pagan-zone')
+      } else if (el.getAttribute('data-pagan-zone') !== want) {
+        el.setAttribute('data-pagan-zone', want)
+      }
+    }
+  }
+
   private frame(): void {
     if (!this.running) return
     this.countChats()
+    this.stampZones()
     this.dirtyFrames -= 1
     const surface = this.resolveHost()
     for (const el of document.querySelectorAll<HTMLElement>('[data-pagan-staff], [data-pagan-live]')) {
@@ -476,15 +530,15 @@ class PaganOverlay {
     const prefs = getPrefs()
     const landing = surface.dataset.chatLanding === 'true'
     const showStaff = staffShown({ enabled: prefs.staff, paneWidth: surface.getBoundingClientRect().width, landing })
-    surface.toggleAttribute('data-pagan-staff', showStaff)
+    setAttr(surface, 'data-pagan-staff', showStaff)
 
     const blocked = Boolean(surface.querySelector('[data-slot=tool-approval-card]'))
     const live = this.busy && prefs.presence && !landing
-    surface.toggleAttribute('data-pagan-live', live)
+    setAttr(surface, 'data-pagan-live', live)
     const fx = this.fx!
-    fx.toggleAttribute('data-busy', this.busy)
-    fx.toggleAttribute('data-blocked', blocked)
-    fx.toggleAttribute('data-landing', landing)
+    setAttr(fx, 'data-busy', this.busy)
+    setAttr(fx, 'data-blocked', blocked)
+    setAttr(fx, 'data-landing', landing)
     this.foldPrompts(surface)
     const now = performance.now()
 
@@ -522,19 +576,35 @@ class PaganOverlay {
     show(crown, !(landing ? !seat : !showStaff || x === null))
     if (seat) {
       // On the new-chat screen the crown is the mark above the principle (the dock's ::before keeps its room).
-      Object.assign(crown.style, { left: `${seat.x + seat.w / 2}px`, top: `${seat.y}px`, width: `${seat.w}px`, height: `${seat.h}px`, marginLeft: `${-seat.w / 2}px` })
+      setStyle(crown, 'left', `${seat.x + seat.w / 2}px`)
+      setStyle(crown, 'top', `${seat.y}px`)
+      setStyle(crown, 'width', `${seat.w}px`)
+      setStyle(crown, 'height', `${seat.h}px`)
+      setStyle(crown, 'marginLeft', `${-seat.w / 2}px`)
       if (crown.tabIndex !== -1) crown.tabIndex = -1
     } else if (showStaff && x !== null) {
       // The crown stands inside the chat, under the tab header, and the staff hangs from it.
       const crownTop = top + 10
       const staffTop = crownTop + 38
       const height = `${Math.max(0, bottom - staffTop)}px`
-      Object.assign(this.parts.staff!.style, { left: `${x}px`, top: `${staffTop}px`, height })
-      Object.assign(this.parts.grab!.style, { left: `${x}px`, top: `${staffTop}px`, height })
-      Object.assign(this.parts.flow!.style, { left: `${x}px`, top: `${staffTop}px` })
-      fx.style.setProperty('--pg-fall', `${Math.max(0, bottom - staffTop - 120)}px`)
-      Object.assign(this.parts.foot!.style, { left: `${x}px`, top: `${bottom}px` })
-      Object.assign(crown.style, { left: `${x}px`, top: `${crownTop}px`, width: '', height: '', marginLeft: '' })
+      const leftPx = `${x}px`
+      const staffTopPx = `${staffTop}px`
+      setStyle(this.parts.staff, 'left', leftPx)
+      setStyle(this.parts.staff, 'top', staffTopPx)
+      setStyle(this.parts.staff, 'height', height)
+      setStyle(this.parts.grab, 'left', leftPx)
+      setStyle(this.parts.grab, 'top', staffTopPx)
+      setStyle(this.parts.grab, 'height', height)
+      setStyle(this.parts.flow, 'left', leftPx)
+      setStyle(this.parts.flow, 'top', staffTopPx)
+      setVar(fx, '--pg-fall', `${Math.max(0, bottom - staffTop - 120)}px`)
+      setStyle(this.parts.foot, 'left', leftPx)
+      setStyle(this.parts.foot, 'top', `${bottom}px`)
+      setStyle(crown, 'left', leftPx)
+      setStyle(crown, 'top', `${crownTop}px`)
+      setStyle(crown, 'width', '')
+      setStyle(crown, 'height', '')
+      setStyle(crown, 'marginLeft', '')
       if (crown.tabIndex !== 0) crown.tabIndex = 0
     }
 
@@ -546,7 +616,7 @@ class PaganOverlay {
     if (!live) {
       show(presence, false)
       this.line = ''
-      this.parts.act!.replaceChildren()
+      if (this.actText && this.actText.data !== '') this.actText.data = ''
       return
     }
     const groups = surface.querySelectorAll('[data-slot=aui_message-group]')
@@ -559,10 +629,10 @@ class PaganOverlay {
     show(presence, true)
     // Laid out but unseen until the Axis bead reaches it, so the bead knows where to fall.
     const visibility = performance.now() < this.holds.presence ? 'hidden' : ''
-    if (presence.style.visibility !== visibility) presence.style.visibility = visibility
+    setStyle(presence, 'visibility', visibility)
     const a = anchor ? this.rel(anchor) : (() => { const g = this.rel(group); return { x: g.x, y: g.y + g.h, w: g.w, h: 0 } })()
-    presence.style.left = `${staffX !== null ? staffX - 21 : a.x}px`
-    presence.style.top = `${a.y + 8}px`
+    setStyle(presence, 'left', `${staffX !== null ? staffX - 21 : a.x}px`)
+    setStyle(presence, 'top', `${a.y + 8}px`)
 
     const running = [...group.querySelectorAll(RUNNING_ROW)].pop()
     const rows = group.querySelectorAll('[data-tool-row]').length
@@ -581,14 +651,10 @@ class PaganOverlay {
 
   private say(text: string): void {
     this.line = text
-    const act = this.parts.act!
-    for (const old of act.querySelectorAll('span:not(.out)')) {
-      old.classList.add('out')
-      this.ctx?.setTimeout(() => old.remove(), 600)
+    if (this.actText && this.actText.data !== text) this.actText.data = text
+    if (this.actSpan && this.motionOn()) {
+      this.anim(this.actSpan, [{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], 320, { fill: 'none' })
     }
-    const span = document.createElement('span')
-    span.textContent = text
-    act.appendChild(span)
   }
 
   /* ───────────────────────────── the staff: drag and re-centre ───────────────────────────── */
