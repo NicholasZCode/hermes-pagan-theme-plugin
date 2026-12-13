@@ -71,8 +71,6 @@ function chooseHost(candidates) {
   const pick = visible.find((c) => c.containsOrigin) ?? visible.find((c) => c.containsFocus) ?? visible.find((c) => c.primary) ?? visible[0];
   return pick ? pick.host : null;
 }
-var ENTRANCE_MS = 1400;
-var SEND_MS = 1300;
 var AXIS = {
   /** New chat: the crown waits for the old staff to draw up into it. */
   travelDelay: 460,
@@ -141,8 +139,8 @@ var rad = (deg2) => deg2 * Math.PI / 180;
 var deg = (r) => r * 180 / Math.PI;
 var mod360 = (x) => (x % 360 + 360) % 360;
 function sunDay(date, where) {
-  const n = Math.round((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12) - J2000_NOON_UTC) / DAY_MS);
-  const jStar = n - where.lon / 360;
+  const n2 = Math.round((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), 12) - J2000_NOON_UTC) / DAY_MS);
+  const jStar = n2 - where.lon / 360;
   const M = mod360(357.5291 + 0.98560028 * jStar);
   const C = 1.9148 * Math.sin(rad(M)) + 0.02 * Math.sin(rad(2 * M)) + 3e-4 * Math.sin(rad(3 * M));
   const lambda = mod360(M + C + 180 + 102.9372);
@@ -224,7 +222,7 @@ var STORAGE_KEY = "prefs.v2";
 var LEGACY_KEY = "prefs.v1";
 var isTone = (value) => value === "sun" || value === "gold" || value === "silver";
 var bool = (value, fallback) => typeof value === "boolean" ? value : fallback;
-var round4 = (n) => Math.round(n * 1e4) / 1e4;
+var round4 = (n2) => Math.round(n2 * 1e4) / 1e4;
 function sanitizePrefs(raw) {
   if (!raw || typeof raw !== "object") return { ...DEFAULT_PREFS };
   const v = raw;
@@ -378,8 +376,8 @@ function effectiveTone(now = /* @__PURE__ */ new Date()) {
 }
 
 // src/orrery.ts
-import { createBudgetedLoop, host } from "@hermes/plugin-sdk";
-var CANVAS_ID = "pagan-orrery";
+import { host } from "@hermes/plugin-sdk";
+var BACKDROP_ID = "pagan-orrery";
 var SURFACE = "[data-chat-surface]";
 var LANDING = "[data-chat-surface][data-chat-landing='true']";
 var DOCK = "[data-slot='composer-dock']";
@@ -388,48 +386,78 @@ var INPUT = "[data-slot=composer-rich-input], textarea";
 var HIDDEN_PANE = "[data-pane-hidden]";
 var CROWN = "#pagan-fx .crown";
 var QUIET = "[data-slot='composer-dock'], #pagan-fx, #pagan-orrery";
-var STAR_FRAME_MS = 100;
+var FADE_IN_MS = 700;
+var FADE_OUT_MS = 450;
 function landingMayChange(records) {
   return records.some((r) => {
     const el = r.target instanceof Element ? r.target : r.target.parentElement;
     return !el || !el.closest(QUIET);
   });
 }
+var n = (v) => v.toFixed(2);
+var op = (v) => clamp01(v).toFixed(3);
+function buildAstrolabeSvg(W, H, cx, cy, horizon, acc, k) {
+  const R1 = Math.min(W, H) * 0.3;
+  const R2 = R1 * 0.72;
+  const R3 = R1 * 1.05;
+  const haloR = R1 * 1.4;
+  const ticks = [];
+  for (let deg2 = 0; deg2 < 360; deg2 += 15) {
+    const rad2 = deg2 * Math.PI / 180;
+    const cos = Math.cos(rad2);
+    const sin = Math.sin(rad2);
+    const major = deg2 % 90 === 0;
+    const rIn = R1 - (major ? 10 : 5);
+    const rOut = R1 + (major ? 6 : 3);
+    const x1 = cx + cos * rIn;
+    const y1 = cy + sin * rIn;
+    const x2 = cx + cos * rOut;
+    const y2 = cy + sin * rOut;
+    const strokeOp = op((major ? 0.45 : 0.24) * k);
+    const strokeW = major ? "1.1" : "0.8";
+    ticks.push(`<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke="${acc}" stroke-opacity="${strokeOp}" stroke-width="${strokeW}"/>`);
+  }
+  const cardinals = [];
+  const topY = Math.max(16, cy - R1 - 36);
+  const botY = cy - 22;
+  if (botY > topY) {
+    cardinals.push(`<line x1="${n(cx)}" y1="${n(topY)}" x2="${n(cx)}" y2="${n(botY)}" stroke="${acc}" stroke-opacity="${op(0.28 * k)}" stroke-width="0.9"/>`);
+  }
+  const hLeftStart = cx - R1 - 44;
+  const hLeftEnd = cx - 52;
+  if (hLeftEnd > hLeftStart) {
+    cardinals.push(`<line x1="${n(hLeftStart)}" y1="${n(cy)}" x2="${n(hLeftEnd)}" y2="${n(cy)}" stroke="${acc}" stroke-opacity="${op(0.2 * k)}" stroke-width="0.8"/>`);
+  }
+  const hRightStart = cx + 52;
+  const hRightEnd = cx + R1 + 44;
+  if (hRightEnd > hRightStart) {
+    cardinals.push(`<line x1="${n(hRightStart)}" y1="${n(cy)}" x2="${n(hRightEnd)}" y2="${n(cy)}" stroke="${acc}" stroke-opacity="${op(0.2 * k)}" stroke-width="0.8"/>`);
+  }
+  const hx1 = W * 0.12;
+  const hx2 = W * 0.88;
+  return `<svg viewBox="0 0 ${n(W)} ${n(H)}" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:block;width:100%;height:100%"><defs><radialGradient id="pg-astrolabe-halo" gradientUnits="userSpaceOnUse" cx="${n(cx)}" cy="${n(cy)}" r="${n(haloR)}"><stop offset="0%" stop-color="${acc}" stop-opacity="${op(0.16 * k)}"/><stop offset="50%" stop-color="${acc}" stop-opacity="${op(0.045 * k)}"/><stop offset="100%" stop-color="${acc}" stop-opacity="0"/></radialGradient><linearGradient id="pg-astrolabe-fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fff" stop-opacity="0.55"/><stop offset="30%" stop-color="#fff" stop-opacity="1"/><stop offset="68%" stop-color="#fff" stop-opacity="0.75"/><stop offset="100%" stop-color="#fff" stop-opacity="0"/></linearGradient><mask id="pg-astrolabe-mask"><rect x="0" y="0" width="${n(W)}" height="${n(H)}" fill="url(#pg-astrolabe-fade)"/></mask><linearGradient id="pg-astrolabe-horizon" gradientUnits="userSpaceOnUse" x1="${n(hx1)}" y1="${n(horizon)}" x2="${n(hx2)}" y2="${n(horizon)}"><stop offset="0%" stop-color="${acc}" stop-opacity="0"/><stop offset="50%" stop-color="${acc}" stop-opacity="${op(0.45 * k)}"/><stop offset="100%" stop-color="${acc}" stop-opacity="0"/></linearGradient></defs><rect x="0" y="0" width="${n(W)}" height="${n(H)}" fill="url(#pg-astrolabe-halo)"/><g mask="url(#pg-astrolabe-mask)"><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R1)}" fill="none" stroke="${acc}" stroke-opacity="${op(0.28 * k)}" stroke-width="1"/><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R3)}" fill="none" stroke="${acc}" stroke-opacity="${op(0.16 * k)}" stroke-width="0.8" stroke-dasharray="2 6"/><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R2)}" fill="none" stroke="${acc}" stroke-opacity="${op(0.18 * k)}" stroke-width="0.8"/>` + ticks.join("") + cardinals.join("") + `</g><line x1="${n(hx1)}" y1="${n(horizon)}" x2="${n(hx2)}" y2="${n(horizon)}" stroke="url(#pg-astrolabe-horizon)" stroke-width="1"/></svg>`;
+}
 var PaganOrrery = class {
   ctx = null;
   running = false;
   cleanups = [];
-  loop = null;
   choreo = null;
   surface = null;
-  canvas = null;
-  g = null;
-  W = 0;
-  H = 0;
-  dpr = 1;
-  stars = [];
-  angles = BODIES.map(() => Math.random() * Math.PI * 2);
-  tilt = { x: 0, y: 0 };
-  mouse = { x: -1e4, y: -1e4, in: false };
-  lastTime = 0;
-  entranceAt = 0;
-  geo = null;
+  backdrop = null;
+  resizeObs = null;
+  watchedDock = null;
+  resizeTimer = null;
+  renderKey = "";
   barClient = null;
   sendAt = 0;
-  draft = "";
   intentAt = 0;
-  staticDrawn = false;
-  stars2 = null;
-  starsKey = "";
-  starsAt = 0;
-  accent = null;
   landingSeen = /* @__PURE__ */ new WeakMap();
   attach(ctx) {
     this.ctx = ctx;
   }
-  /** True while the send plays out on the canvas. */
+  /** True while the send fade-out plays on the backdrop. */
   sending() {
-    return this.sendAt > 0 && performance.now() - this.sendAt < SEND_MS;
+    return this.sendAt > 0 && performance.now() - this.sendAt < FADE_OUT_MS;
   }
   /** A send from the new-chat screen is the Axis's: the overlay's own send light stands aside. */
   ownsSend() {
@@ -439,12 +467,21 @@ var PaganOrrery = class {
     if (typeof document === "undefined" || !this.ctx) return () => {
     };
     const root = document.documentElement;
-    const sync = () => this.isActive() ? this.activate() : this.deactivate();
+    const sync = () => {
+      if (this.isActive()) {
+        if (!this.running) this.activate();
+        else this.render();
+      } else {
+        this.deactivate();
+      }
+    };
     const observer = new MutationObserver(sync);
-    observer.observe(root, { attributes: true, attributeFilter: ["data-hermes-theme", "data-shell"] });
+    observer.observe(root, {
+      attributes: true,
+      attributeFilter: ["data-hermes-theme", "data-shell", "data-pagan-mode", "data-pagan-tone", "style"]
+    });
     const offPrefs = subscribePrefs(() => {
-      this.staticDrawn = false;
-      this.loop?.wake();
+      if (this.running) this.render();
     });
     sync();
     return () => {
@@ -465,36 +502,31 @@ var PaganOrrery = class {
     if (this.running || !this.ctx) return;
     this.running = true;
     const ctx = this.ctx;
-    this.loop = createBudgetedLoop((now) => this.frame(now), {
-      fps: 60,
-      idleWhen: () => !this.running || !this.canvas || !this.motionOn() && this.staticDrawn && !this.sending()
-    });
-    this.cleanups.push(() => this.loop?.dispose());
+    if (typeof ResizeObserver !== "undefined") {
+      const obs = new ResizeObserver(() => this.scheduleRender());
+      this.resizeObs = obs;
+      this.cleanups.push(() => {
+        obs.disconnect();
+        this.resizeObs = null;
+        this.watchedDock = null;
+      });
+    }
     const body = new MutationObserver((records) => {
       if (landingMayChange(records)) this.sync();
     });
-    body.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-chat-landing", "data-pane-hidden"] });
+    body.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-chat-landing", "data-pane-hidden"]
+    });
     this.cleanups.push(() => body.disconnect());
-    this.cleanups.push(ctx.addEventListener(window, "resize", () => this.resize()));
-    this.cleanups.push(
-      ctx.addEventListener(window, "pointermove", (event) => {
-        if (!this.surface || !(event instanceof PointerEvent)) return;
-        const r = this.surface.getBoundingClientRect();
-        this.mouse.x = event.clientX - r.left;
-        this.mouse.y = event.clientY - r.top;
-        this.mouse.in = this.mouse.x >= 0 && this.mouse.y >= 0 && this.mouse.x <= r.width && this.mouse.y <= r.height;
-      }, { passive: true })
-    );
-    this.cleanups.push(
-      ctx.addEventListener(document, "input", (event) => {
-        const el = event.target instanceof Element ? event.target.closest(INPUT) : null;
-        if (el && el.closest(LANDING)) this.draft = (el.innerText ?? el.value ?? "").trim();
-      }, true)
-    );
     this.cleanups.push(
       ctx.addEventListener(window, "keydown", (event) => {
         if (!(event instanceof KeyboardEvent) || event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-        if (event.target instanceof Element && event.target.closest(LANDING)) this.intent(event.target.closest(INPUT));
+        if (event.target instanceof Element && event.target.closest(LANDING)) {
+          this.intent(event.target.closest(INPUT));
+        }
       }, true)
     );
     this.cleanups.push(
@@ -504,29 +536,43 @@ var PaganOrrery = class {
       }, true)
     );
     if (host?.state?.busy?.subscribe) {
-      this.cleanups.push(host.state.busy.subscribe((value) => {
-        if (value && this.surface?.dataset.chatLanding === "true" && !this.intentAt) this.intentAt = performance.now();
-      }));
+      this.cleanups.push(
+        host.state.busy.subscribe((value) => {
+          if (value && this.surface?.dataset.chatLanding === "true" && !this.intentAt) {
+            this.intentAt = performance.now();
+            this.barClient = this.surface.querySelector(BAR)?.getBoundingClientRect() ?? null;
+          }
+        })
+      );
     }
     this.sync();
   }
   deactivate() {
     if (!this.running) return;
     this.running = false;
+    this.resizeTimer?.();
+    this.resizeTimer = null;
     for (const fn of this.cleanups.splice(0)) fn();
-    this.loop = null;
     this.unmount();
   }
-  /** Enter or Send on the landing: remember it, and let the words leave the composer right away. */
+  /** Enter or Send on the landing: read the draft once, capture the bar box, and lift the words. */
   intent(input) {
-    const typed = input ? input.value ?? input.innerText ?? "" : "";
-    const text2 = typed.trim() || this.draft;
+    const typed = input ? input.value ?? input.textContent ?? "" : "";
+    const text2 = typed.trim();
     if (!text2) return;
     this.intentAt = performance.now();
-    this.draft = text2;
+    const landing = input?.closest(LANDING) ?? this.surface;
+    this.barClient = landing?.querySelector(BAR)?.getBoundingClientRect() ?? null;
     if (input && this.motionOn()) this.choreo?.lift(input, text2);
   }
-  /* ───────────────────────────── which pane, and when ───────────────────────────── */
+  scheduleRender() {
+    if (!this.running || !this.ctx) return;
+    this.resizeTimer?.();
+    this.resizeTimer = this.ctx.setTimeout(() => {
+      this.resizeTimer = null;
+      this.render();
+    }, 32);
+  }
   pickLanding() {
     const visible = [...document.querySelectorAll(LANDING)].filter((el) => {
       const r = el.getBoundingClientRect();
@@ -539,13 +585,21 @@ var PaganOrrery = class {
     if (this.surface && this.surface.isConnected && this.surface.dataset.chatLanding !== "true" && !this.sending()) {
       const sent = this.intentAt > 0 && performance.now() - this.intentAt < 2500;
       this.landingSeen.set(this.surface, false);
-      if (sent && this.motionOn() && this.geo) {
+      if (sent && this.motionOn()) {
         this.sendAt = performance.now();
-        this.draft = "";
         this.intentAt = 0;
         this.choreo?.send(this.surface, this.barClient);
-        this.loop?.wake();
-        this.ctx?.setTimeout(() => this.sync(), SEND_MS + 40);
+        if (this.backdrop && typeof this.backdrop.animate === "function") {
+          this.backdrop.animate([{ opacity: 1 }, { opacity: 0 }], {
+            duration: FADE_OUT_MS,
+            easing: "cubic-bezier(0.55, 0, 1, 0.45)",
+            fill: "forwards"
+          });
+        }
+        this.ctx?.setTimeout(() => {
+          this.unmount();
+          this.sync();
+        }, FADE_OUT_MS + 20);
         return;
       }
       this.intentAt = 0;
@@ -562,269 +616,110 @@ var PaganOrrery = class {
     const fresh = this.landingSeen.get(next) !== true;
     this.landingSeen.set(next, true);
     this.mount(next);
-    if (fresh) this.entrance();
-    this.loop?.wake();
+    if (fresh) {
+      const wait = this.choreo?.landing(next) ?? 0;
+      this.render();
+      if (this.motionOn() && this.backdrop && typeof this.backdrop.animate === "function") {
+        this.backdrop.animate([{ opacity: 0 }, { opacity: 1 }], {
+          duration: FADE_IN_MS,
+          delay: wait,
+          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+          fill: "backwards"
+        });
+      }
+    } else {
+      this.render();
+    }
   }
   mount(surface) {
-    if (this.canvas && this.surface === surface && this.canvas.isConnected) return;
+    if (this.backdrop && this.surface === surface && this.backdrop.isConnected) return;
     this.unmount();
-    const canvas = document.createElement("canvas");
-    canvas.id = CANVAS_ID;
-    canvas.setAttribute("aria-hidden", "true");
-    canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none";
-    surface.prepend(canvas);
+    const el = document.createElement("div");
+    el.id = BACKDROP_ID;
+    el.setAttribute("aria-hidden", "true");
+    el.style.cssText = "position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden";
+    surface.prepend(el);
     this.surface = surface;
-    this.canvas = canvas;
-    this.g = canvas.getContext("2d");
-    this.staticDrawn = false;
-    this.resize();
+    this.backdrop = el;
+    this.renderKey = "";
+    this.resizeObs?.observe(surface);
+    this.watchDock();
+  }
+  watchDock() {
+    if (!this.resizeObs || !this.surface) return;
+    const dock = this.surface.querySelector(DOCK);
+    if (dock === this.watchedDock) return;
+    if (this.watchedDock) this.resizeObs.unobserve(this.watchedDock);
+    if (dock) this.resizeObs.observe(dock);
+    this.watchedDock = dock;
   }
   unmount() {
-    this.canvas?.remove();
-    this.canvas = null;
-    this.g = null;
+    this.resizeTimer?.();
+    this.resizeTimer = null;
+    if (this.resizeObs) {
+      if (this.surface) this.resizeObs.unobserve(this.surface);
+      if (this.watchedDock) this.resizeObs.unobserve(this.watchedDock);
+      this.watchedDock = null;
+    }
+    this.backdrop?.remove();
+    this.backdrop = null;
     this.surface = null;
-    this.geo = null;
     this.barClient = null;
     this.sendAt = 0;
-    this.starsAt = 0;
+    this.renderKey = "";
   }
-  resize() {
-    if (!this.canvas || !this.surface) return;
-    const r = this.surface.getBoundingClientRect();
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
-    this.W = r.width;
-    this.H = r.height;
-    this.canvas.width = Math.max(1, Math.round(r.width * this.dpr));
-    this.canvas.height = Math.max(1, Math.round(r.height * this.dpr));
-    if (!this.stars.length) {
-      this.stars = Array.from({ length: 300 }, () => ({ x: Math.random(), y: Math.random(), s: Math.random() * 1.4 + 0.5, tw: Math.random() * 6 }));
+  readAccent() {
+    const root = document.documentElement;
+    const raw = root.style.getPropertyValue("--theme-primary") || getComputedStyle(root).getPropertyValue("--theme-primary");
+    const fallback = root.dataset.paganTone === "silver" ? [184, 196, 208] : [200, 164, 94];
+    let rgb = rgbOf(raw) ?? fallback;
+    const paper = root.dataset.paganMode === "light";
+    if (paper) {
+      const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+      const scale = Math.min(1, Math.sqrt(0.16 / Math.max(lum, 0.01)));
+      rgb = rgb.map((c) => Math.round(c * scale));
     }
-    this.staticDrawn = false;
-    this.loop?.wake();
+    return { acc: `rgb(${rgb[0]}, ${rgb[1]}, ${rgb[2]})`, paper };
   }
-  rel(el) {
-    const a = el.getBoundingClientRect();
-    const s = this.surface.getBoundingClientRect();
-    return { x: a.left - s.left, y: a.top - s.top, w: a.width, h: a.height };
-  }
-  /** The crown's jewel, wherever the overlay has drawn the crown (it moves; the sky follows). */
-  jewel() {
+  render() {
+    if (!this.running || !this.surface || !this.backdrop || !this.backdrop.isConnected) return;
+    this.watchDock();
+    const sr = this.surface.getBoundingClientRect();
+    const W = Math.round(sr.width);
+    const H = Math.round(sr.height);
+    if (W < 1 || H < 1) return;
+    let cx = W / 2;
+    let cy = H * 0.36;
     const crown = document.querySelector(CROWN);
-    if (!crown || crown.hidden || !this.surface) return null;
-    const r = crown.getBoundingClientRect();
-    if (r.width < 1) return null;
-    const s = this.surface.getBoundingClientRect();
-    return { x: r.left - s.left + r.width / 2, y: r.top - s.top + r.height * JEWEL_Y };
-  }
-  /* ───────────────────────────── 1 · entrance ───────────────────────────── */
-  entrance() {
-    if (!this.motionOn() || !this.surface) {
-      this.entranceAt = 0;
-      return;
-    }
-    const wait = this.choreo?.landing(this.surface) ?? 0;
-    this.entranceAt = performance.now() + wait;
-  }
-  /* ───────────────────────────── drawing ───────────────────────────── */
-  frame(now) {
-    const g = this.g;
-    if (!this.running || !g || !this.surface || !this.canvas) return;
-    if (!this.canvas.isConnected) {
-      this.sync();
-      return;
-    }
-    const r = this.surface.getBoundingClientRect();
-    if (Math.abs(r.width - this.W) > 0.5 || Math.abs(r.height - this.H) > 0.5) this.resize();
-    const motion = this.motionOn();
-    const t = performance.now();
-    const dt = this.lastTime ? Math.min(50, now - this.lastTime) : 16;
-    this.lastTime = now;
-    const sendMs = this.sendAt ? t - this.sendAt : -1;
-    if (sendMs < 0 || !this.geo) {
+    const crownRect = crown && !crown.hidden ? crown.getBoundingClientRect() : null;
+    if (crownRect && crownRect.width >= 1) {
+      cx = crownRect.left - sr.left + crownRect.width / 2;
+      cy = crownRect.top - sr.top + crownRect.height * JEWEL_Y;
+    } else {
       const dock = this.surface.querySelector(DOCK);
-      const bar2 = this.surface.querySelector(BAR);
-      if (!dock || !bar2) return;
-      const still = !dock.getAnimations?.().length;
-      if (still || !this.geo) {
-        const d = this.rel(dock);
-        this.geo = { gx: d.x + d.w / 2, gy: d.y + 80 * JEWEL_Y, bar: this.rel(bar2) };
-        this.barClient = bar2.getBoundingClientRect();
-      }
-    }
-    const { bar } = this.geo;
-    const at = this.jewel();
-    const gx = at?.x ?? this.geo.gx;
-    const gy = at?.y ?? this.geo.gy;
-    const sending = sendMs >= 0;
-    const send = sendPhases(sending ? sendMs : 0);
-    const p = this.entranceAt && motion ? clamp01((t - this.entranceAt) / ENTRANCE_MS) : 1;
-    if (!this.accent || t - this.accent.at > 1e3) {
-      let rgb = rgbOf(getComputedStyle(document.documentElement).getPropertyValue("--theme-primary")) ?? [200, 164, 94];
-      const paper2 = document.documentElement.dataset.paganMode === "light";
-      if (paper2) {
-        const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
-        const k = Math.min(1, Math.sqrt(0.16 / Math.max(lum, 0.01)));
-        rgb = rgb.map((c) => Math.round(c * k));
-      }
-      this.accent = { at: t, rgb, paper: paper2 };
-    }
-    const [ar, ag, ab] = this.accent.rgb;
-    const paper = this.accent.paper;
-    const acc = `rgb(${ar}, ${ag}, ${ab})`;
-    const W = this.W;
-    const H = this.H;
-    const horizon = bar.y + bar.h + 28;
-    const orbitsA = sending ? send.orbits : 1;
-    const starsA = sending ? send.stars : 1;
-    const gather = sending ? send.gather : 1;
-    const align = sending ? send.align : 0;
-    const tx = this.mouse.in && motion && !sending ? this.mouse.x / W - 0.5 : 0;
-    const ty = this.mouse.in && motion && !sending ? this.mouse.y / H - 0.5 : 0;
-    this.tilt.x += (tx - this.tilt.x) * 0.05;
-    this.tilt.y += (ty - this.tilt.y) * 0.05;
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.clearRect(0, 0, this.canvas.width, this.canvas.height);
-    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    g.globalAlpha = 1;
-    const ink = (a) => `rgba(${ar}, ${ag}, ${ab}, ${clamp01(a).toFixed(3)})`;
-    const key = `${this.canvas.width}x${this.canvas.height}|${Math.round(horizon)}|${Math.round(this.tilt.x * 400)}|${ar},${ag},${ab}`;
-    const settled = p >= 1 && !sending;
-    if (!this.stars2 || key !== this.starsKey || !settled || motion && t - this.starsAt >= STAR_FRAME_MS || this.starsAt === 0) {
-      if (!this.stars2) this.stars2 = document.createElement("canvas");
-      const layer = this.stars2;
-      if (layer.width !== this.canvas.width || layer.height !== this.canvas.height) {
-        layer.width = this.canvas.width;
-        layer.height = this.canvas.height;
-      }
-      const sg = layer.getContext("2d");
-      if (sg) {
-        sg.setTransform(1, 0, 0, 1, 0, 0);
-        sg.clearRect(0, 0, layer.width, layer.height);
-        sg.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-        const maxD = Math.hypot(W, H);
-        sg.fillStyle = acc;
-        for (const s of this.stars) {
-          const sx = s.x * W;
-          const sy = s.y * horizon;
-          const reveal = clamp01(p * 1.7 - Math.hypot(sx - gx, sy - gy) / maxD * 1.4) * starsA;
-          if (reveal <= 0) continue;
-          const a = (motion ? 0.45 + 0.4 * Math.sin(t / 900 + s.tw) : 0.6) * reveal;
-          const x = sx - this.tilt.x * 14 * s.s;
-          sg.globalAlpha = a;
-          sg.fillRect(x, sy, s.s, s.s);
-          const ry = horizon + (horizon - sy) * 0.55;
-          if (ry < H) {
-            sg.globalAlpha = a * 0.28;
-            sg.fillRect(x + (motion ? Math.sin(ry * 0.08 + t / 700) * 1.5 : 0), ry, s.s * 1.6, s.s * 0.6);
-          }
+      if (dock) {
+        const dr = dock.getBoundingClientRect();
+        if (dr.width > 0) {
+          cx = dr.left - sr.left + dr.width / 2;
+          cy = dr.top - sr.top + 14;
         }
       }
-      this.starsKey = key;
-      this.starsAt = t;
     }
-    g.setTransform(1, 0, 0, 1, 0, 0);
-    g.drawImage(this.stars2, 0, 0);
-    g.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    g.globalAlpha = 1;
-    const hw = W * easeOut(p * 1.3) * orbitsA;
-    if (hw > 0) {
-      const hg = g.createLinearGradient(W / 2 - hw / 2, 0, W / 2 + hw / 2, 0);
-      hg.addColorStop(0, ink(0));
-      hg.addColorStop(0.5, ink(0.35));
-      hg.addColorStop(1, ink(0));
-      g.fillStyle = hg;
-      g.fillRect(W / 2 - hw / 2, horizon, hw, 1);
-    }
-    const flat = 0.26 + this.tilt.y * 0.22;
-    const rot = this.tilt.x * 0.35;
-    const r0 = Math.min(W, H) * 0.075;
-    const step = Math.min(W * 0.06, H * 0.07);
-    const items = [];
-    BODIES.forEach((body, i) => {
-      const op = clamp01(p * 2.2 - i * 0.2);
-      const rx = (r0 + step * (i + 1)) * (0.3 + 0.7 * easeOut(op));
-      const ry = rx * flat;
-      if (op > 0 && orbitsA > 0) {
-        g.save();
-        g.translate(gx, gy);
-        g.rotate(rot);
-        g.strokeStyle = ink((paper ? 0.4 : 0.24) * op * orbitsA);
-        g.lineWidth = 0.9;
-        g.beginPath();
-        g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-        g.stroke();
-        g.restore();
-      }
-      if (motion && !sending) this.angles[i] += dt / 1e3 * (2 * Math.PI / body.period);
-      const ang = syzygyAngle(this.angles[i], align);
-      const x = Math.cos(ang) * rx * gather;
-      const y = Math.sin(ang) * ry * gather;
-      items.push({
-        body,
-        X: gx + x * Math.cos(rot) - y * Math.sin(rot),
-        Y: gy + x * Math.sin(rot) + y * Math.cos(rot),
-        depth: Math.sin(ang),
-        op: op * (sending ? clamp01(gather * 1.4) : 1)
-      });
-    });
-    items.sort((a, b) => a.depth - b.depth);
-    let hover = null;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    for (const it of items) {
-      if (it.op <= 0) continue;
-      const near = this.mouse.in && !sending && Math.hypot(this.mouse.x - it.X, this.mouse.y - it.Y) < 22;
-      if (near) hover = it;
-      const size = 20 + it.depth * 5 + (near ? 8 : 0);
-      let alpha = Math.min(1, it.op * (0.55 + (it.depth + 1) * 0.22 + (near ? 0.3 : 0) + align * 0.4));
-      if (!near && !sending && it.Y > gy + 40 && it.Y < bar.y && Math.abs(it.X - gx) < bar.w / 2 + 20) alpha *= 0.25;
-      g.globalAlpha = alpha;
-      g.font = `${size}px 'Cormorant Garamond', serif`;
-      g.fillStyle = acc;
-      g.shadowColor = acc;
-      g.shadowBlur = near || align > 0.5 ? 14 : 0;
-      g.fillText(it.body.glyph, it.X, it.Y);
-      g.shadowBlur = 0;
-      if (near) {
-        g.strokeStyle = ink(0.6);
-        g.beginPath();
-        g.arc(it.X, it.Y, 16, 0, Math.PI * 2);
-        g.stroke();
-      }
-      const ry = horizon + (horizon - it.Y) * 0.55;
-      if (!sending && ry > horizon && ry < H) {
-        g.globalAlpha = it.op * 0.22;
-        g.save();
-        g.translate(it.X, ry);
-        g.scale(1, -0.6);
-        g.font = `${size * 0.9}px 'Cormorant Garamond', serif`;
-        g.fillText(it.body.glyph, 0, 0);
-        g.restore();
-      }
-    }
-    if (hover) {
-      g.globalAlpha = 1;
-      g.font = `500 ${Math.round(11 * 1.2)}px 'Cinzel', 'Cormorant Garamond', serif`;
-      g.fillStyle = acc;
-      g.shadowColor = "#000";
-      g.shadowBlur = 6;
-      g.fillText(`${hover.body.name} \xB7 ${hover.body.day} \xB7 ${hover.body.metal}`.toUpperCase(), hover.X, hover.Y + 26);
-      g.shadowBlur = 0;
-    }
-    g.globalAlpha = 1;
-    if (sending && sendMs >= SEND_MS) {
-      this.unmount();
-      this.sync();
-      return;
-    }
-    if (!motion) this.staticDrawn = true;
+    const bar = this.surface.querySelector(BAR);
+    const barRect = bar ? bar.getBoundingClientRect() : null;
+    const horizon = barRect && barRect.height > 0 ? barRect.bottom - sr.top + 30 : H * 0.62;
+    const { acc, paper } = this.readAccent();
+    const k = paper ? 1.25 : 1;
+    const key = `${W}x${H}|${Math.round(cx)},${Math.round(cy)}|${Math.round(horizon)}|${acc}|${paper ? 1 : 0}`;
+    if (key === this.renderKey) return;
+    this.renderKey = key;
+    this.backdrop.innerHTML = buildAstrolabeSvg(W, H, cx, cy, horizon, acc, k);
   }
 };
 var paganOrrery = new PaganOrrery();
 
 // src/overlay.ts
-import { createBudgetedLoop as createBudgetedLoop2, host as host2 } from "@hermes/plugin-sdk";
+import { createBudgetedLoop, host as host2 } from "@hermes/plugin-sdk";
 
 // src/greeting.ts
 var HERMETIC = [
@@ -848,6 +743,15 @@ function principleCssValue(text2) {
 // src/overlay.ts
 function show(el, visible) {
   if (el && el.hidden === visible) el.hidden = !visible;
+}
+function setAttr(el, name, on) {
+  if (el && el.hasAttribute(name) !== on) el.toggleAttribute(name, on);
+}
+function setStyle(el, prop, val) {
+  if (el && el.style[prop] !== val) el.style[prop] = val;
+}
+function setVar(el, name, val) {
+  if (el && el.style.getPropertyValue(name) !== val) el.style.setProperty(name, val);
 }
 var FX_ID = "pagan-fx";
 var SURFACE2 = "[data-chat-surface]";
@@ -910,6 +814,9 @@ var PaganOverlay = class {
    *  every tick, and an inserted node makes the browser re-check every :has() rule up the page
    *  (Desktop's and the theme's): ~1,000 elements restyled 30 times a second while he worked. */
   clockText = null;
+  /** Permanent <span> and Text node inside .act so say() updates text in place without childList churn. */
+  actSpan = null;
+  actText = null;
   /** The command bar the staff ends at: its height changing (a longer draft) moves the staff's foot. */
   barWatch = null;
   watchedBar = null;
@@ -954,7 +861,7 @@ var PaganOverlay = class {
     this.storedId = host2?.state?.focusedStoredSessionId?.get?.() ?? null;
     if (!this.principle) this.principle = nextPrinciple();
     this.paintRoot();
-    this.loop = createBudgetedLoop2(() => this.frame(), {
+    this.loop = createBudgetedLoop(() => this.frame(), {
       fps: 30,
       idleWhen: () => !this.running || this.dirtyFrames <= 0 && !this.dragging && performance.now() > Math.max(this.holds.staff, this.holds.presence)
     });
@@ -996,12 +903,6 @@ var PaganOverlay = class {
     this.cleanups.push(() => body.disconnect());
     this.cleanups.push(ctx.addEventListener(window, "resize", () => this.kick()));
     this.cleanups.push(ctx.addEventListener(document, "scroll", () => this.kick(), { capture: true, passive: true }));
-    this.cleanups.push(
-      ctx.addEventListener(document, "input", (event) => {
-        const target = event.target instanceof Element ? event.target.closest("[data-slot=composer-rich-input], textarea") : null;
-        if (target) this.lastDraft = target.innerText ?? target.value ?? "";
-      }, true)
-    );
     for (const type of ["pointerdown", "mousedown"]) {
       this.cleanups.push(
         ctx.addEventListener(window, type, (event) => {
@@ -1026,13 +927,25 @@ var PaganOverlay = class {
           updatePrefs({ chatsFolded: !getPrefs().chatsFolded });
           return;
         }
-        if (event.target instanceof Element && event.target.closest(SURFACE2)) this.origin = event.target;
+        if (event.target instanceof Element) {
+          const sendBtn = event.target.closest(".portal-composer-send, .portal-composer-queue");
+          if (sendBtn) {
+            const input = sendBtn.closest(SURFACE2)?.querySelector("[data-slot=composer-rich-input], textarea");
+            if (input) this.lastDraft = (input.value ?? input.textContent ?? "").trim();
+          }
+          if (event.target.closest(SURFACE2)) this.origin = event.target;
+        }
         if (isExplicitNewChatTarget(event.target)) this.newChat();
       }, true)
     );
     this.cleanups.push(
       ctx.addEventListener(window, "keydown", (event) => {
-        if (!(event instanceof KeyboardEvent) || event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
+        if (!(event instanceof KeyboardEvent)) return;
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.target instanceof Element) {
+          const input = event.target.closest("[data-slot=composer-rich-input], textarea");
+          if (input) this.lastDraft = (input.value ?? input.textContent ?? "").trim();
+        }
+        if (event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
         const key = event.key.toLowerCase();
         if (key === "n" || key === "t") this.newChat();
       }, true)
@@ -1086,6 +999,7 @@ var PaganOverlay = class {
     root.removeAttribute("data-pagan-chats");
     for (const el of document.querySelectorAll("[data-pagan-count]")) el.removeAttribute("data-pagan-count");
     for (const el of document.querySelectorAll("[data-pagan-fold]")) el.removeAttribute("data-pagan-fold");
+    for (const el of document.querySelectorAll("[data-pagan-zone]")) el.removeAttribute("data-pagan-zone");
     this.holds = { staff: 0, presence: 0 };
     this.leaving = null;
     this.seat = null;
@@ -1157,10 +1071,14 @@ var PaganOverlay = class {
     this.fx = fx;
     this.zone = container;
     this.parts = Object.fromEntries(
-      ["staff", "flow", "foot", "grab", "crown", "presence", "ouro", "time", "act"].map((n) => [n, fx.querySelector(`.${n}`)])
+      ["staff", "flow", "foot", "grab", "crown", "presence", "ouro", "time", "act"].map((n2) => [n2, fx.querySelector(`.${n2}`)])
     );
     this.clockText = document.createTextNode("");
     this.parts.time.appendChild(this.clockText);
+    this.actSpan = document.createElement("span");
+    this.actText = document.createTextNode("");
+    this.actSpan.appendChild(this.actText);
+    this.parts.act.appendChild(this.actSpan);
     this.wireStaff();
   }
   unmount() {
@@ -1169,6 +1087,8 @@ var PaganOverlay = class {
     this.zone = null;
     this.parts = {};
     this.clockText = null;
+    this.actSpan = null;
+    this.actText = null;
     this.line = "";
   }
   rel(el) {
@@ -1201,13 +1121,32 @@ var PaganOverlay = class {
   /** How many chats the folded CHATS header stands for. */
   countChats() {
     for (const list of document.querySelectorAll(LOOSE_CHATS)) {
-      const n = String(list.querySelectorAll("[data-slot=row-button]").length);
-      if (list.dataset.paganCount !== n) list.dataset.paganCount = n;
+      const n2 = String(list.querySelectorAll("[data-slot=row-button]").length);
+      if (list.dataset.paganCount !== n2) list.dataset.paganCount = n2;
+    }
+  }
+  /** Stamp data-pagan-zone="chat" / "panel" on [data-tree-group] so CSS avoids top-level :has(). */
+  stampZones() {
+    for (const el of document.querySelectorAll("[data-tree-group]")) {
+      const isSessions = el.getAttribute("data-zone-pane") === "sessions";
+      const hasChat = Boolean(el.querySelector(SURFACE2));
+      let want = null;
+      if (!isSessions && hasChat) {
+        want = "chat";
+      } else if (!isSessions && !hasChat && el.hasAttribute("data-window-end") && !el.hasAttribute("data-window-start") && !el.hasAttribute("data-pane-host") && !el.hasAttribute("data-composer-owner")) {
+        want = "panel";
+      }
+      if (want === null) {
+        if (el.hasAttribute("data-pagan-zone")) el.removeAttribute("data-pagan-zone");
+      } else if (el.getAttribute("data-pagan-zone") !== want) {
+        el.setAttribute("data-pagan-zone", want);
+      }
     }
   }
   frame() {
     if (!this.running) return;
     this.countChats();
+    this.stampZones();
     this.dirtyFrames -= 1;
     const surface = this.resolveHost();
     for (const el of document.querySelectorAll("[data-pagan-staff], [data-pagan-live]")) {
@@ -1226,14 +1165,14 @@ var PaganOverlay = class {
     const prefs = getPrefs();
     const landing = surface.dataset.chatLanding === "true";
     const showStaff = staffShown({ enabled: prefs.staff, paneWidth: surface.getBoundingClientRect().width, landing });
-    surface.toggleAttribute("data-pagan-staff", showStaff);
+    setAttr(surface, "data-pagan-staff", showStaff);
     const blocked = Boolean(surface.querySelector("[data-slot=tool-approval-card]"));
     const live = this.busy && prefs.presence && !landing;
-    surface.toggleAttribute("data-pagan-live", live);
+    setAttr(surface, "data-pagan-live", live);
     const fx = this.fx;
-    fx.toggleAttribute("data-busy", this.busy);
-    fx.toggleAttribute("data-blocked", blocked);
-    fx.toggleAttribute("data-landing", landing);
+    setAttr(fx, "data-busy", this.busy);
+    setAttr(fx, "data-blocked", blocked);
+    setAttr(fx, "data-landing", landing);
     this.foldPrompts(surface);
     const now = performance.now();
     const viewport = surface.querySelector("[data-slot=aui_thread-viewport]");
@@ -1259,23 +1198,39 @@ var PaganOverlay = class {
     const bottom = lastTurn ? Math.min(floor, this.rel(lastTurn).y + this.rel(lastTurn).h + 14) : floor;
     const x = this.staffX(surface);
     const staffHeld = now < this.holds.staff;
-    for (const n of ["staff", "flow", "foot", "grab"]) show(this.parts[n], !(!showStaff || x === null || staffHeld));
+    for (const n2 of ["staff", "flow", "foot", "grab"]) show(this.parts[n2], !(!showStaff || x === null || staffHeld));
     const crown = this.parts.crown;
     const seat = landing ? this.landingSeat(surface) : null;
     show(crown, !(landing ? !seat : !showStaff || x === null));
     if (seat) {
-      Object.assign(crown.style, { left: `${seat.x + seat.w / 2}px`, top: `${seat.y}px`, width: `${seat.w}px`, height: `${seat.h}px`, marginLeft: `${-seat.w / 2}px` });
+      setStyle(crown, "left", `${seat.x + seat.w / 2}px`);
+      setStyle(crown, "top", `${seat.y}px`);
+      setStyle(crown, "width", `${seat.w}px`);
+      setStyle(crown, "height", `${seat.h}px`);
+      setStyle(crown, "marginLeft", `${-seat.w / 2}px`);
       if (crown.tabIndex !== -1) crown.tabIndex = -1;
     } else if (showStaff && x !== null) {
       const crownTop = top + 10;
       const staffTop = crownTop + 38;
       const height = `${Math.max(0, bottom - staffTop)}px`;
-      Object.assign(this.parts.staff.style, { left: `${x}px`, top: `${staffTop}px`, height });
-      Object.assign(this.parts.grab.style, { left: `${x}px`, top: `${staffTop}px`, height });
-      Object.assign(this.parts.flow.style, { left: `${x}px`, top: `${staffTop}px` });
-      fx.style.setProperty("--pg-fall", `${Math.max(0, bottom - staffTop - 120)}px`);
-      Object.assign(this.parts.foot.style, { left: `${x}px`, top: `${bottom}px` });
-      Object.assign(crown.style, { left: `${x}px`, top: `${crownTop}px`, width: "", height: "", marginLeft: "" });
+      const leftPx = `${x}px`;
+      const staffTopPx = `${staffTop}px`;
+      setStyle(this.parts.staff, "left", leftPx);
+      setStyle(this.parts.staff, "top", staffTopPx);
+      setStyle(this.parts.staff, "height", height);
+      setStyle(this.parts.grab, "left", leftPx);
+      setStyle(this.parts.grab, "top", staffTopPx);
+      setStyle(this.parts.grab, "height", height);
+      setStyle(this.parts.flow, "left", leftPx);
+      setStyle(this.parts.flow, "top", staffTopPx);
+      setVar(fx, "--pg-fall", `${Math.max(0, bottom - staffTop - 120)}px`);
+      setStyle(this.parts.foot, "left", leftPx);
+      setStyle(this.parts.foot, "top", `${bottom}px`);
+      setStyle(crown, "left", leftPx);
+      setStyle(crown, "top", `${crownTop}px`);
+      setStyle(crown, "width", "");
+      setStyle(crown, "height", "");
+      setStyle(crown, "marginLeft", "");
       if (crown.tabIndex !== 0) crown.tabIndex = 0;
     }
     this.layoutPresence(surface, live, blocked, showStaff ? x : null);
@@ -1285,7 +1240,7 @@ var PaganOverlay = class {
     if (!live) {
       show(presence, false);
       this.line = "";
-      this.parts.act.replaceChildren();
+      if (this.actText && this.actText.data !== "") this.actText.data = "";
       return;
     }
     const groups = surface.querySelectorAll("[data-slot=aui_message-group]");
@@ -1297,13 +1252,13 @@ var PaganOverlay = class {
     }
     show(presence, true);
     const visibility = performance.now() < this.holds.presence ? "hidden" : "";
-    if (presence.style.visibility !== visibility) presence.style.visibility = visibility;
+    setStyle(presence, "visibility", visibility);
     const a = anchor ? this.rel(anchor) : (() => {
       const g = this.rel(group);
       return { x: g.x, y: g.y + g.h, w: g.w, h: 0 };
     })();
-    presence.style.left = `${staffX !== null ? staffX - 21 : a.x}px`;
-    presence.style.top = `${a.y + 8}px`;
+    setStyle(presence, "left", `${staffX !== null ? staffX - 21 : a.x}px`);
+    setStyle(presence, "top", `${a.y + 8}px`);
     const running = [...group.querySelectorAll(RUNNING_ROW)].pop();
     const rows = group.querySelectorAll("[data-tool-row]").length;
     const next = presenceLine({
@@ -1320,14 +1275,10 @@ var PaganOverlay = class {
   }
   say(text2) {
     this.line = text2;
-    const act = this.parts.act;
-    for (const old of act.querySelectorAll("span:not(.out)")) {
-      old.classList.add("out");
-      this.ctx?.setTimeout(() => old.remove(), 600);
+    if (this.actText && this.actText.data !== text2) this.actText.data = text2;
+    if (this.actSpan && this.motionOn()) {
+      this.anim(this.actSpan, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 320, { fill: "none" });
     }
-    const span = document.createElement("span");
-    span.textContent = text2;
-    act.appendChild(span);
   }
   /* ───────────────────────────── the staff: drag and re-centre ───────────────────────────── */
   wireStaff() {
@@ -2141,6 +2092,8 @@ var STILL = (scope) => `${[
   `#pagan-fx, #pagan-fx *, #pagan-fx *::before, #pagan-fx *::after`
 ].flatMap((sel) => sel.split(", ")).map((sel) => `${scope} ${sel}`).join(",\n")} { animation: none !important; }`;
 var glow = (pct) => `color-mix(in srgb, var(--pg-acc) ${pct}%, transparent)`;
+var SCROLL_CONTAINERS = ["[data-slot=aui_thread-viewport]", ".portal-sidebar", "[data-tree-group]", "[data-slot=dialog-content]"];
+var scroll = (suffix = "") => SCROLL_CONTAINERS.map((s) => `${P} ${s}${suffix}`).join(", ");
 var TOKENS = `
 ${P} {
   --pg-acc: var(--theme-primary);
@@ -2235,15 +2188,15 @@ ${P}[data-pagan-tone='silver'] {
 }
 
 /* Ribbon scrollbars: a hairline that thickens on hover; the conversation's ends in a swallowtail. */
-${P}, ${P} * { scrollbar-width: auto; scrollbar-color: auto; }
-${P} ::-webkit-scrollbar { width: 12px; height: 12px; }
-${P} ::-webkit-scrollbar-track, ${P} ::-webkit-scrollbar-corner { background: transparent; }
-${P} ::-webkit-scrollbar-thumb {
+${scroll()} { scrollbar-width: auto; scrollbar-color: auto; }
+${scroll("::-webkit-scrollbar")} { width: 12px; height: 12px; }
+${scroll("::-webkit-scrollbar-track")}, ${scroll("::-webkit-scrollbar-corner")} { background: transparent; }
+${scroll("::-webkit-scrollbar-thumb")} {
   border: 0;
   border-radius: 0;
   background: linear-gradient(var(--pg-acc-dim), var(--pg-acc-dim)) center / 2px 100% no-repeat;
 }
-${P} :hover::-webkit-scrollbar-thumb { background-image: linear-gradient(var(--pg-acc), var(--pg-acc)); background-size: 3px 100%; }
+${scroll(":hover::-webkit-scrollbar-thumb")} { background-image: linear-gradient(var(--pg-acc), var(--pg-acc)); background-size: 3px 100%; }
 ${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-thumb {
   background:
     linear-gradient(to bottom right, var(--pg-acc) 50%, transparent 50%) left bottom / 50% 7px no-repeat,
@@ -2257,7 +2210,7 @@ ${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-thumb {
 var RESTYLE = `
 /* Rail: the \u263F badge, the current app framed, the divider as a double rule. */
 ${P} [data-slot=global-nav-badge] { position: relative; }
-${P} [data-slot=global-nav-badge], ${P} [data-slot=global-nav-badge] * { background: transparent !important; box-shadow: none !important; }
+${P} [data-slot=global-nav-badge], ${P} [data-slot=global-nav-badge] > * { background: transparent !important; box-shadow: none !important; }
 ${P} [data-slot=global-nav-badge] > * { opacity: 0; }
 ${P} [data-slot=global-nav-badge]::before {
   content: '\u263F'; position: absolute; inset: 0; display: grid; place-items: center;
@@ -2343,12 +2296,12 @@ ${P} [data-tone=brand] { color: var(--pg-acc); font-family: var(--pg-caps); lett
 ${P} [data-slot=global-nav].portal-rail { background: #000; }
 /* The window's floor (the footer strip with the status chips) and every other bit of canvas. */
 ${P}, ${P} body, ${P} [data-contrib-shell] { background: #000 !important; }
-${P} [data-tree-group][data-window-end]:not([data-window-start], [data-pane-host], [data-composer-owner], [data-zone-pane='sessions']):not(:has([data-chat-surface])) {
+${P} [data-tree-group][data-pagan-zone='panel'] {
   background: var(--pg-ash) !important;
 }
-${P} [data-tree-group][data-window-end]:not([data-window-start], [data-pane-host], [data-composer-owner], [data-zone-pane='sessions']):not(:has([data-chat-surface])) > [data-panel-header]::before { background: var(--pg-ash); }
-${P} [data-tree-group]:has([data-chat-surface]):not([data-zone-pane='sessions']) { background: #000; }
-${P} [data-tree-group]:has([data-chat-surface]):not([data-zone-pane='sessions']) > [data-panel-header] { background-color: var(--pg-ash); }
+${P} [data-tree-group][data-pagan-zone='panel'] > [data-panel-header]::before { background: var(--pg-ash); }
+${P} [data-tree-group][data-pagan-zone='chat'] { background: #000; }
+${P} [data-tree-group][data-pagan-zone='chat'] > [data-panel-header] { background-color: var(--pg-ash); }
 ${P} .portal-overview :is(h1, h2, [class*=title]) { font-family: var(--pg-serif); }
 
 /* The open tab's title in the serif. */
@@ -2561,14 +2514,13 @@ ${F} .foot { width: 13px; height: 13px; margin: -6px 0 0 -6.5px; border: 2px sol
 ${F} .grab { width: 14px; margin-left: -7px; cursor: col-resize; }
 ${F} .crown { width: 64px; height: 42px; margin-left: -32px; color: var(--pg-acc); filter: var(--pg-star); }
 ${F} .crown svg { display: block; width: 100%; height: 100%; overflow: visible; }
-/* The landing crown breathes with a halo whose opacity alone animates (the compositor's job): a
-   pulsing drop-shadow filter repainted the crown every frame and slowed typing on the new-chat screen. */
+/* Steady subtle halo on landing (no infinite animation). */
 ${F}[data-landing] .crown { pointer-events: none; }
 ${F} .crown::before {
   content: ''; position: absolute; inset: -18% -8%; z-index: -1; pointer-events: none; opacity: 0;
-  background: radial-gradient(closest-side, ${glow(32)}, transparent); will-change: opacity;
+  background: radial-gradient(closest-side, ${glow(32)}, transparent);
 }
-${F}[data-landing] .crown::before { animation: pagan-crown-glow 5s ease-in-out infinite; }
+${F}[data-landing] .crown::before { opacity: 0.55; }
 ${F} .presence { display: flex; align-items: center; gap: 14px; position: absolute; }
 ${F} .presence[hidden] { display: none; }
 ${F} .ouro { position: relative; flex: none; width: 42px; height: 42px; color: var(--pg-acc); filter: var(--pg-star); }
@@ -2584,9 +2536,7 @@ ${F} .act { position: relative; height: 26px; min-width: 360px; margin-top: 6px;
 ${F} .act span {
   position: absolute; left: 0; top: 0; white-space: nowrap; font: italic 400 21px/1.2 var(--pg-serif);
   color: #ece9e2;
-  animation: pagan-act-in 0.6s cubic-bezier(0.32, 0.72, 0, 1) both;
 }
-${F} .act span.out { animation: pagan-act-out 0.6s cubic-bezier(0.32, 0.72, 0, 1) both; }
 ${F}[data-blocked] .act span { background: none; color: var(--pg-acc); }
 ${F} .edge { height: 2px; width: 80px; background: linear-gradient(90deg, transparent, #fff, transparent); filter: drop-shadow(0 0 6px var(--pg-acc)); }
 ${F} .spark, ${F} .bead { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 12px 3px ${glow(95)}; }
@@ -2599,17 +2549,14 @@ ${F} .prin { box-sizing: border-box; padding: 0 24px; text-align: center; font: 
 ${F} .presence.ghosted { pointer-events: none; }
 @keyframes pagan-flow { 0% { opacity: 0; transform: translateY(0); } 15%, 85% { opacity: 0.9; } 100% { opacity: 0; transform: translateY(var(--pg-fall, 500px)); } }
 @keyframes pagan-spin { to { transform: rotate(360deg); } }
-@keyframes pagan-crown-glow { 50% { opacity: 1; } }
-@keyframes pagan-act-in { from { opacity: 0; transform: translateY(12px); filter: blur(4px); } }
-@keyframes pagan-act-out { to { opacity: 0; transform: translateY(-12px); filter: blur(4px); } }
 `;
 var L = `${P}[data-pagan-mode='light']`;
 var RAIL = `[data-slot=global-nav].portal-rail`;
-var CHAT = `[data-tree-group]:has([data-chat-surface]):not([data-zone-pane='sessions'])`;
+var CHAT = `[data-tree-group][data-pagan-zone='chat']`;
 var INK = "#181510";
 var RULE = "#e2ded6";
 var SESSIONS = `[data-tree-group][data-zone-pane='sessions']`;
-var PANEL = `[data-tree-group][data-window-end]:not([data-window-start], [data-pane-host], [data-composer-owner], [data-zone-pane='sessions']):not(:has([data-chat-surface]))`;
+var PANEL = `[data-tree-group][data-pagan-zone='panel']`;
 var HEADER = `${CHAT} > [data-panel-header]`;
 var LIGHT = `
 /* Desktop's own light tokens everywhere (menus, dialogs, Settings too), then Pagan's paper accents. */
@@ -2631,10 +2578,9 @@ ${L} body {${LIGHT_VARS}
 ${L}, ${L} body, ${L} [data-contrib-shell] { background: #fff !important; }
 ${L} ${RAIL}, ${L} ${CHAT}, ${L} [data-slot=portal-status-bar] { background: #fff; }
 ${L} [data-slot=portal-status-bar] { color: #4a453c; border-top: 1px solid ${RULE}; }
-/* One slab of marble behind the list, the panel and the tab header: fixed to the window, so the veins
-   run on from one to the next. */
+/* Marble behind the list, the panel and the tab header. */
 ${L} :is(${SESSIONS}, ${PANEL}, ${HEADER}) {
-  background: #f1efea url("${MARBLE_URL}") center / cover fixed !important;
+  background: #f1efea url("${MARBLE_URL}") center / cover !important;
 }
 ${L} ${PANEL} > [data-panel-header]::before { background: transparent; }
 ${L} :is(${SESSIONS}, ${PANEL}) { box-shadow: inset 0 0 0 1px rgba(24, 21, 16, 0.05); }

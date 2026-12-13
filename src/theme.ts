@@ -133,6 +133,8 @@ const STILL = (scope: string) => `${[
   .join(',\n')} { animation: none !important; }`
 
 const glow = (pct: number) => `color-mix(in srgb, var(--pg-acc) ${pct}%, transparent)`
+const SCROLL_CONTAINERS = ['[data-slot=aui_thread-viewport]', '.portal-sidebar', '[data-tree-group]', '[data-slot=dialog-content]']
+const scroll = (suffix = '') => SCROLL_CONTAINERS.map(s => `${P} ${s}${suffix}`).join(', ')
 
 /* ─────────────────────────────── Tier I: tokens ─────────────────────────────── */
 const TOKENS = `
@@ -229,15 +231,15 @@ ${P}[data-pagan-tone='silver'] {
 }
 
 /* Ribbon scrollbars: a hairline that thickens on hover; the conversation's ends in a swallowtail. */
-${P}, ${P} * { scrollbar-width: auto; scrollbar-color: auto; }
-${P} ::-webkit-scrollbar { width: 12px; height: 12px; }
-${P} ::-webkit-scrollbar-track, ${P} ::-webkit-scrollbar-corner { background: transparent; }
-${P} ::-webkit-scrollbar-thumb {
+${scroll()} { scrollbar-width: auto; scrollbar-color: auto; }
+${scroll('::-webkit-scrollbar')} { width: 12px; height: 12px; }
+${scroll('::-webkit-scrollbar-track')}, ${scroll('::-webkit-scrollbar-corner')} { background: transparent; }
+${scroll('::-webkit-scrollbar-thumb')} {
   border: 0;
   border-radius: 0;
   background: linear-gradient(var(--pg-acc-dim), var(--pg-acc-dim)) center / 2px 100% no-repeat;
 }
-${P} :hover::-webkit-scrollbar-thumb { background-image: linear-gradient(var(--pg-acc), var(--pg-acc)); background-size: 3px 100%; }
+${scroll(':hover::-webkit-scrollbar-thumb')} { background-image: linear-gradient(var(--pg-acc), var(--pg-acc)); background-size: 3px 100%; }
 ${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-thumb {
   background:
     linear-gradient(to bottom right, var(--pg-acc) 50%, transparent 50%) left bottom / 50% 7px no-repeat,
@@ -253,7 +255,7 @@ ${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-thumb {
 const RESTYLE = `
 /* Rail: the ☿ badge, the current app framed, the divider as a double rule. */
 ${P} [data-slot=global-nav-badge] { position: relative; }
-${P} [data-slot=global-nav-badge], ${P} [data-slot=global-nav-badge] * { background: transparent !important; box-shadow: none !important; }
+${P} [data-slot=global-nav-badge], ${P} [data-slot=global-nav-badge] > * { background: transparent !important; box-shadow: none !important; }
 ${P} [data-slot=global-nav-badge] > * { opacity: 0; }
 ${P} [data-slot=global-nav-badge]::before {
   content: '☿'; position: absolute; inset: 0; display: grid; place-items: center;
@@ -339,12 +341,12 @@ ${P} [data-tone=brand] { color: var(--pg-acc); font-family: var(--pg-caps); lett
 ${P} [data-slot=global-nav].portal-rail { background: #000; }
 /* The window's floor (the footer strip with the status chips) and every other bit of canvas. */
 ${P}, ${P} body, ${P} [data-contrib-shell] { background: #000 !important; }
-${P} [data-tree-group][data-window-end]:not([data-window-start], [data-pane-host], [data-composer-owner], [data-zone-pane='sessions']):not(:has([data-chat-surface])) {
+${P} [data-tree-group][data-pagan-zone='panel'] {
   background: var(--pg-ash) !important;
 }
-${P} [data-tree-group][data-window-end]:not([data-window-start], [data-pane-host], [data-composer-owner], [data-zone-pane='sessions']):not(:has([data-chat-surface])) > [data-panel-header]::before { background: var(--pg-ash); }
-${P} [data-tree-group]:has([data-chat-surface]):not([data-zone-pane='sessions']) { background: #000; }
-${P} [data-tree-group]:has([data-chat-surface]):not([data-zone-pane='sessions']) > [data-panel-header] { background-color: var(--pg-ash); }
+${P} [data-tree-group][data-pagan-zone='panel'] > [data-panel-header]::before { background: var(--pg-ash); }
+${P} [data-tree-group][data-pagan-zone='chat'] { background: #000; }
+${P} [data-tree-group][data-pagan-zone='chat'] > [data-panel-header] { background-color: var(--pg-ash); }
 ${P} .portal-overview :is(h1, h2, [class*=title]) { font-family: var(--pg-serif); }
 
 /* The open tab's title in the serif. */
@@ -561,14 +563,13 @@ ${F} .foot { width: 13px; height: 13px; margin: -6px 0 0 -6.5px; border: 2px sol
 ${F} .grab { width: 14px; margin-left: -7px; cursor: col-resize; }
 ${F} .crown { width: 64px; height: 42px; margin-left: -32px; color: var(--pg-acc); filter: var(--pg-star); }
 ${F} .crown svg { display: block; width: 100%; height: 100%; overflow: visible; }
-/* The landing crown breathes with a halo whose opacity alone animates (the compositor's job): a
-   pulsing drop-shadow filter repainted the crown every frame and slowed typing on the new-chat screen. */
+/* Steady subtle halo on landing (no infinite animation). */
 ${F}[data-landing] .crown { pointer-events: none; }
 ${F} .crown::before {
   content: ''; position: absolute; inset: -18% -8%; z-index: -1; pointer-events: none; opacity: 0;
-  background: radial-gradient(closest-side, ${glow(32)}, transparent); will-change: opacity;
+  background: radial-gradient(closest-side, ${glow(32)}, transparent);
 }
-${F}[data-landing] .crown::before { animation: pagan-crown-glow 5s ease-in-out infinite; }
+${F}[data-landing] .crown::before { opacity: 0.55; }
 ${F} .presence { display: flex; align-items: center; gap: 14px; position: absolute; }
 ${F} .presence[hidden] { display: none; }
 ${F} .ouro { position: relative; flex: none; width: 42px; height: 42px; color: var(--pg-acc); filter: var(--pg-star); }
@@ -584,9 +585,7 @@ ${F} .act { position: relative; height: 26px; min-width: 360px; margin-top: 6px;
 ${F} .act span {
   position: absolute; left: 0; top: 0; white-space: nowrap; font: italic 400 21px/1.2 var(--pg-serif);
   color: #ece9e2;
-  animation: pagan-act-in 0.6s cubic-bezier(0.32, 0.72, 0, 1) both;
 }
-${F} .act span.out { animation: pagan-act-out 0.6s cubic-bezier(0.32, 0.72, 0, 1) both; }
 ${F}[data-blocked] .act span { background: none; color: var(--pg-acc); }
 ${F} .edge { height: 2px; width: 80px; background: linear-gradient(90deg, transparent, #fff, transparent); filter: drop-shadow(0 0 6px var(--pg-acc)); }
 ${F} .spark, ${F} .bead { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 12px 3px ${glow(95)}; }
@@ -599,21 +598,18 @@ ${F} .prin { box-sizing: border-box; padding: 0 24px; text-align: center; font: 
 ${F} .presence.ghosted { pointer-events: none; }
 @keyframes pagan-flow { 0% { opacity: 0; transform: translateY(0); } 15%, 85% { opacity: 0.9; } 100% { opacity: 0; transform: translateY(var(--pg-fall, 500px)); } }
 @keyframes pagan-spin { to { transform: rotate(360deg); } }
-@keyframes pagan-crown-glow { 50% { opacity: 1; } }
-@keyframes pagan-act-in { from { opacity: 0; transform: translateY(12px); filter: blur(4px); } }
-@keyframes pagan-act-out { to { opacity: 0; transform: translateY(-12px); filter: blur(4px); } }
 `
 
 
 /* ─────────── Light mode: paper and ink in the rail, the chat and the floor; marble where the dark has ash ─────────── */
 const L = `${P}[data-pagan-mode='light']`
 const RAIL = `[data-slot=global-nav].portal-rail`
-const CHAT = `[data-tree-group]:has([data-chat-surface]):not([data-zone-pane='sessions'])`
+const CHAT = `[data-tree-group][data-pagan-zone='chat']`
 const INK = '#181510'
 const RULE = '#e2ded6'
 /* The ash zones: the chat list, the side panel (Overview, Files, Review, Preview), the chat's tab header. */
 const SESSIONS = `[data-tree-group][data-zone-pane='sessions']`
-const PANEL = `[data-tree-group][data-window-end]:not([data-window-start], [data-pane-host], [data-composer-owner], [data-zone-pane='sessions']):not(:has([data-chat-surface]))`
+const PANEL = `[data-tree-group][data-pagan-zone='panel']`
 const HEADER = `${CHAT} > [data-panel-header]`
 const LIGHT = `
 /* Desktop's own light tokens everywhere (menus, dialogs, Settings too), then Pagan's paper accents. */
@@ -635,10 +631,9 @@ ${L} body {${LIGHT_VARS}
 ${L}, ${L} body, ${L} [data-contrib-shell] { background: #fff !important; }
 ${L} ${RAIL}, ${L} ${CHAT}, ${L} [data-slot=portal-status-bar] { background: #fff; }
 ${L} [data-slot=portal-status-bar] { color: #4a453c; border-top: 1px solid ${RULE}; }
-/* One slab of marble behind the list, the panel and the tab header: fixed to the window, so the veins
-   run on from one to the next. */
+/* Marble behind the list, the panel and the tab header. */
 ${L} :is(${SESSIONS}, ${PANEL}, ${HEADER}) {
-  background: #f1efea url("${MARBLE_URL}") center / cover fixed !important;
+  background: #f1efea url("${MARBLE_URL}") center / cover !important;
 }
 ${L} ${PANEL} > [data-panel-header]::before { background: transparent; }
 ${L} :is(${SESSIONS}, ${PANEL}) { box-shadow: inset 0 0 0 1px rgba(24, 21, 16, 0.05); }
