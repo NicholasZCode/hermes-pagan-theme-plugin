@@ -84,7 +84,7 @@ class PaganOrrery {
   private stars2: HTMLCanvasElement | null = null
   private starsKey = ''
   private starsAt = 0
-  private accent: { at: number; rgb: [number, number, number] } | null = null
+  private accent: { at: number; rgb: [number, number, number]; paper: boolean } | null = null
   private landingSeen = new WeakMap<Element, boolean>()
 
   attach(ctx: PluginContext): void {
@@ -346,10 +346,19 @@ class PaganOrrery {
     const p = this.entranceAt && motion ? clamp01((t - this.entranceAt) / ENTRANCE_MS) : 1
     // The accent, re-read once a second rather than forcing a style pass every frame.
     if (!this.accent || t - this.accent.at > 1000) {
-      const rgb = rgbOf(getComputedStyle(this.surface).getPropertyValue('--pg-acc')) ?? rgbOf(getComputedStyle(document.documentElement).getPropertyValue('--theme-primary')) ?? [200, 164, 94]
-      this.accent = { at: t, rgb }
+      let rgb = rgbOf(getComputedStyle(document.documentElement).getPropertyValue('--theme-primary')) ?? [200, 164, 94]
+      // On paper (Desktop's Light setting) the accent is taken down to ink depth, as the CSS does:
+      // gold to bronze, quicksilver to pewter; the faint orbits get more weight.
+      const paper = document.documentElement.dataset.paganMode === 'light'
+      if (paper) {
+        const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255
+        const k = Math.min(1, Math.sqrt(0.16 / Math.max(lum, 0.01)))
+        rgb = rgb.map(c => Math.round(c * k)) as [number, number, number]
+      }
+      this.accent = { at: t, rgb, paper }
     }
     const [ar, ag, ab] = this.accent.rgb
+    const paper = this.accent.paper
     const acc = `rgb(${ar}, ${ag}, ${ab})`
     const W = this.W
     const H = this.H
@@ -437,7 +446,7 @@ class PaganOrrery {
         g.save()
         g.translate(gx, gy)
         g.rotate(rot)
-        g.strokeStyle = ink(0.24 * op * orbitsA)
+        g.strokeStyle = ink((paper ? 0.4 : 0.24) * op * orbitsA)
         g.lineWidth = 0.9
         g.beginPath()
         g.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2)

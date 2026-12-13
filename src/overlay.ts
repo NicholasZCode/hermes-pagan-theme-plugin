@@ -12,8 +12,18 @@ import {
   rookLegs,
   STAFF_CROWN,
   staffShown,
-  toneOfColor
+  toneOfColor,
+  MUTED_LIGHT
 } from './logic'
+
+/**
+ * Show or hide without touching the DOM when nothing changes. Re-setting `hidden` (or any attribute)
+ * to the same value still records a mutation, and Desktop's :has() rules re-check the ancestors of
+ * every mutation; doing it each frame made every frame pay a style pass.
+ */
+function show(el: HTMLElement | null | undefined, visible: boolean): void {
+  if (el && el.hidden === visible) el.hidden = !visible
+}
 import { nextPrinciple, PRINCIPLE_VAR, principleCssValue } from './greeting'
 import { landingMayChange, paganOrrery } from './orrery'
 import { getPrefs, subscribePrefs, updatePrefs } from './prefs'
@@ -85,6 +95,7 @@ class PaganOverlay {
 
   private origin: Element | null = null
   private dirtyFrames = 0
+  private watchedContent: HTMLElement | null = null
   private busy = false
   private busyAt = 0
   private line = ''
@@ -162,9 +173,13 @@ class PaganOverlay {
 
     this.loop = createBudgetedLoop(() => this.frame(), {
       fps: 30,
-      idleWhen: () => !this.running || (!this.busy && this.dirtyFrames <= 0 && !this.dragging && performance.now() > Math.max(this.holds.staff, this.holds.presence))
+      idleWhen: () => !this.running || (this.dirtyFrames <= 0 && !this.dragging && performance.now() > Math.max(this.holds.staff, this.holds.presence))
     })
     this.cleanups.push(() => this.loop?.dispose())
+    // While he works, the staff and the presence follow the turn four times a second (and at once
+    // when the turn's size changes, through the size watcher). Laying out every frame instead forced
+    // a style pass per frame, which Desktop's stylesheet makes costly: the whole app stuttered.
+    this.cleanups.push(ctx.setInterval(() => { if (this.busy) this.kick(1) }, 250))
 
     paganOrrery.choreo = {
       landing: surface => this.landing(surface),
@@ -180,6 +195,7 @@ class PaganOverlay {
         bars.disconnect()
         this.barWatch = null
         this.watchedBar = null
+        this.watchedContent = null
       })
       const watch = new ResizeObserver(entries => {
         for (const entry of entries) this.measureFold(entry.target as HTMLElement)
@@ -200,6 +216,9 @@ class PaganOverlay {
 
     this.cleanups.push(ctx.addEventListener(window, 'resize', () => this.kick()))
     this.cleanups.push(ctx.addEventListener(document, 'scroll', () => this.kick(), { capture: true, passive: true }))
+    // The draft as typed. Reading innerText here lays the composer out inside the input event, while
+    // the frame is still waiting for its vsync, so the frame that shows the letter has less left to
+    // do: measured ~10ms sooner per key than reading it only on send.
     this.cleanups.push(
       ctx.addEventListener(document, 'input', (event: Event) => {
         const target = event.target instanceof Element ? event.target.closest('[data-slot=composer-rich-input], textarea') : null
@@ -291,6 +310,7 @@ class PaganOverlay {
     }
     const root = document.documentElement
     root.removeAttribute('data-pagan-tone')
+    root.removeAttribute('data-pagan-mode')
     root.removeAttribute('data-pagan-motion')
     root.removeAttribute('data-pagan-chats')
     for (const el of document.querySelectorAll('[data-pagan-count]')) el.removeAttribute('data-pagan-count')
@@ -307,12 +327,15 @@ class PaganOverlay {
     return !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
   }
 
-  /** Root attributes the CSS keys on: tone (silver gets starlight), motion, staff position. */
+  /** Root attributes the CSS keys on: tone (silver gets starlight), light/dark, motion, staff position. */
   private paintRoot(): void {
     if (!this.running) return
     const root = document.documentElement
     const tone = toneOfColor(root.style.getPropertyValue('--theme-primary') || getComputedStyle(root).getPropertyValue('--theme-primary'))
     if (root.dataset.paganTone !== tone) root.dataset.paganTone = tone
+    // Desktop's Light / Dark / System setting, read from the palette it painted (see MUTED_LIGHT).
+    const mode = root.style.getPropertyValue('--dt-muted').trim().toLowerCase() === MUTED_LIGHT ? 'light' : 'dark'
+    if (root.dataset.paganMode !== mode) root.dataset.paganMode = mode
     const chats = getPrefs().chatsFolded ? 'folded' : 'open'
     if (root.dataset.paganChats !== chats) root.dataset.paganChats = chats
     const motion = this.motionOn() ? 'on' : 'off'
@@ -474,6 +497,13 @@ class PaganOverlay {
       if (composer) this.barWatch.observe(composer)
       this.watchedBar = composer
     }
+    // The conversation's own size (a reply streaming in): the staff's foot follows it.
+    const content = surface.querySelector<HTMLElement>('[data-slot=aui_thread-content]')
+    if (content !== this.watchedContent && this.barWatch) {
+      if (this.watchedContent) this.barWatch.unobserve(this.watchedContent)
+      if (content) this.barWatch.observe(content)
+      this.watchedContent = content
+    }
     const header = this.zone?.querySelector('[data-panel-header]')
     const vp = viewport ? this.rel(viewport) : this.rel(surface)
     const top = header ? Math.max(0, this.rel(header).y + this.rel(header).h) : vp.y
@@ -486,14 +516,14 @@ class PaganOverlay {
     const x = this.staffX(surface)
 
     const staffHeld = now < this.holds.staff
-    for (const n of ['staff', 'flow', 'foot', 'grab']) this.parts[n]!.hidden = !showStaff || x === null || staffHeld
+    for (const n of ['staff', 'flow', 'foot', 'grab']) show(this.parts[n]!, !(!showStaff || x === null || staffHeld))
     const crown = this.parts.crown!
     const seat = landing ? this.landingSeat(surface) : null
-    crown.hidden = landing ? !seat : !showStaff || x === null
+    show(crown, !(landing ? !seat : !showStaff || x === null))
     if (seat) {
       // On the new-chat screen the crown is the mark above the principle (the dock's ::before keeps its room).
       Object.assign(crown.style, { left: `${seat.x + seat.w / 2}px`, top: `${seat.y}px`, width: `${seat.w}px`, height: `${seat.h}px`, marginLeft: `${-seat.w / 2}px` })
-      crown.tabIndex = -1
+      if (crown.tabIndex !== -1) crown.tabIndex = -1
     } else if (showStaff && x !== null) {
       // The crown stands inside the chat, under the tab header, and the staff hangs from it.
       const crownTop = top + 10
@@ -505,7 +535,7 @@ class PaganOverlay {
       fx.style.setProperty('--pg-fall', `${Math.max(0, bottom - staffTop - 120)}px`)
       Object.assign(this.parts.foot!.style, { left: `${x}px`, top: `${bottom}px` })
       Object.assign(crown.style, { left: `${x}px`, top: `${crownTop}px`, width: '', height: '', marginLeft: '' })
-      crown.tabIndex = 0
+      if (crown.tabIndex !== 0) crown.tabIndex = 0
     }
 
     this.layoutPresence(surface, live, blocked, showStaff ? x : null)
@@ -514,7 +544,7 @@ class PaganOverlay {
   private layoutPresence(surface: HTMLElement, live: boolean, blocked: boolean, staffX: number | null): void {
     const presence = this.parts.presence!
     if (!live) {
-      presence.hidden = true
+      show(presence, false)
       this.line = ''
       this.parts.act!.replaceChildren()
       return
@@ -523,10 +553,10 @@ class PaganOverlay {
     const group = groups[groups.length - 1]
     const anchor = group?.querySelector('[data-slot=aui_response-group]')
     if (!group) {
-      presence.hidden = true
+      show(presence, false)
       return
     }
-    presence.hidden = false
+    show(presence, true)
     // Laid out but unseen until the Axis bead reaches it, so the bead knows where to fall.
     const visibility = performance.now() < this.holds.presence ? 'hidden' : ''
     if (presence.style.visibility !== visibility) presence.style.visibility = visibility
