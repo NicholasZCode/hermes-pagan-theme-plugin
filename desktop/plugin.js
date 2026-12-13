@@ -2024,6 +2024,7 @@ var PAGAN_TYPOGRAPHY = {
 var ASH = "#0b0b0b";
 var ON_ACCENT = "#0a0906";
 function buildColors(accent, mode = "dark") {
+  const silver = toneOfColor(accent) === "silver";
   return {
     background: "#000000",
     foreground: "#ece9e2",
@@ -2039,7 +2040,7 @@ function buildColors(accent, mode = "dark") {
     secondaryForeground: "#ece9e2",
     accent: "#16161a",
     accentForeground: "#ece9e2",
-    border: "#1a1a1f",
+    border: silver ? "#2c323a" : "#362c18",
     input: "#2a2a31",
     ring: accent,
     midground: accent,
@@ -2047,10 +2048,10 @@ function buildColors(accent, mode = "dark") {
     composerRing: accent,
     destructive: "#e08b72",
     destructiveForeground: ON_ACCENT,
-    sidebarBackground: ASH,
-    sidebarBorder: "#1a1a1f",
-    userBubble: "#0e0e11",
-    userBubbleBorder: "#2a2a31"
+    sidebarBackground: "#101012",
+    sidebarBorder: silver ? "#505a64" : "#6b552c",
+    userBubble: silver ? "#181d23" : "#1f180b",
+    userBubbleBorder: accent
   };
 }
 function buildTerminal(accent) {
