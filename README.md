@@ -6,20 +6,22 @@
 
 | Working | Needs you | New chat (silver) |
 | --- | --- | --- |
-| ![The ouroboros presence on the staff](media/pagan-working.jpg) | ![The approval card straddling the staff, with the caduceus seal](media/pagan-approval.jpg) | ![☿ and "Speak, friend." above the centred composer](media/pagan-new-chat-silver.jpg) |
+| ![The ouroboros presence on the staff](media/pagan-working.jpg) | ![The approval card straddling the staff, with the caduceus seal](media/pagan-approval.jpg) | ![☿ and a Hermetic principle above the centred composer](media/pagan-new-chat-silver.jpg) |
 
 ## Highlights
 
-- **Black and one accent.** Gold (`#c8a45e`) in Desktop's Light mode and quicksilver (`#cfd7de`) in Dark, both on true black, as in Mercury v3. Silver alone carries the starlight glow, and only on accent marks. Pick Auto, Gold or Silver in Settings.
+- **Black and one accent, by the sun.** Antique gold (`#c8a45e`) from sunrise to sunset and quicksilver (`#cfd7de`) from sunset to sunrise, worked out for where you are; or lock it to Gold or Silver in Settings. Both sit on true black. Silver alone carries the starlight glow, and only on accent marks.
 - **Type.** Cormorant Garamond for display, EB Garamond for Hermes's replies (12% larger, as in Mercury), Cinzel for spaced capitals, Inter for the interface.
 - **The conversation.** Your turns sit right with no bubble; his open under **HERMES** in spaced capitals, in Garamond, with gold lozenge bullets and a boxed capital on his first reply. Thinking reads in serif italics, steps sit on a hairline spine with a pulsing dot on the running one, and a finished turn's "Worked for …" becomes a pill.
 - **Approval.** The card breathes with the accent and carries the caduceus seal; Desktop's own choices (Reject · Always allow… · Run) in spaced capitals.
 - **Composer.** Send, Stop and Talk become the monad (a ring with a ball, or a square while he runs); the folder, model and effort chips carry △ ☉ ☽.
-- **"Speak, friend."** ☿ and the line above the centred composer on every new chat. Desktop prints its own greeting only on brand-new installs, so the plugin paints this one itself, hides Desktop's newcomer greeting, and steps aside when Desktop's check-in card is due. It is painted by CSS, so it can't be selected or read by screen readers.
-- **Chrome.** ☿ on the rail's badge, the current app framed, the chat list in spaced capitals with roman numerals and a ribbon bookmark on the open chat, the open tab's title in the serif, ribbon scrollbars (the conversation's ends in a swallowtail).
-- **The staff.** A line divides the conversation, your turns left and his right, with the Emblem crown at its head and a ring at its foot. Drag it (30–70%), use the arrow keys on it, or click the crown to re-centre. It steps aside in panes narrower than 900px and on new chats.
+- **The orrery ("As above, so below").** Every new chat is crowned: the caduceus crown that heads the staff stands above the principle, and once it has landed the orbits ripple out of its jewel, the stars come out and a horizon is drawn under the composer. While the chat sits empty, six classical planets circle the jewel, mirrored below the composer; the cursor tilts them and hovering one names its day and metal. Follows the Quicksilver motion setting.
+- **A Hermetic principle on every new chat.** The crown and one of the seven Hermetic principles above the centred composer, a fresh one each new chat (as the Space theme does). Desktop prints its own greeting only on brand-new installs, so the plugin paints this one itself, hides Desktop's newcomer greeting, and steps aside when Desktop's check-in card is due. It is painted by CSS, so it can't be selected or read by screen readers.
+- **Chrome.** ☿ on the rail's badge, the current app framed, the chat list in spaced capitals with a ribbon bookmark that carries each chat's state (standing on the open chat, breathing while he works in a chat, flashing when one needs you), the open tab's title in the serif, ribbon scrollbars (the conversation's ends in a swallowtail).
+- **The staff.** A line divides the conversation, your turns left and his right, with the Emblem crown at its head and a ring at its foot. Drag it (15–70%), use the arrow keys on it, or click the crown to re-centre. It steps aside in panes narrower than 900px and on new chats.
 - **The presence.** While he works: the turning ouroboros on the staff, **HERMES · 00:04.5**, and what he is doing in serif italics, taken from the running step's own words ("Running nmap …", "Reading …"), "Writing it up…" once text arrives, and **Needs you** in the accent when an approval waits.
-- **Quicksilver motion.** Send: two lights run along the command bar to the staff and a bead climbs to the crown, then drops into the ouroboros. New chat: a seam of light runs down the staff and the old conversation parts. Landing: the reply's paragraphs rise in turn, with a flare on the capital and a sheen down the text. Off with one switch, and always off under the system's reduced motion.
+- **Long prompts fold.** A prompt longer than five lines folds with a fade and SHOW ALL under it; click it to open (SHOW LESS folds it again). The plugin remembers which ones you opened, and that click never opens Desktop's edit composer.
+- **Quicksilver motion: the Axis.** One choreography, one mark: the crown is a single element that moves between the head of the staff and the new-chat screen, and the composer always glides, never jumps. The crown moves like a rook, one axis at a time, never on a diagonal. New chat: the old conversation sinks, the staff draws up into the crown, and the crown slides along the head of the chat to the centre, then descends to its seat as the composer rises to meet it. Send from a new chat: your words lift, the planets align and gather into the crown as it climbs straight up and the composer sinks; at the top it slides across to where your staff stands, and only then does the staff fire down from it and a bead fall into the ouroboros. Send in a chat: two lights run along the command bar to the staff and a bead climbs to the crown, then drops into the ouroboros. The reply: the ouroboros closes into Hermes's lozenge as a bead runs down the staff, and (unless you watched it stream) the paragraphs rise in turn. Off with one switch, and always off under the system's reduced motion.
 - **Companion CLI / TUI skin** in [`skins/pagan.yaml`](skins/pagan.yaml).
 
 ### What it can't do
@@ -80,16 +82,21 @@ hermes config set display.skin pagan
 
 ## Controls
 
-- **Settings → Plugins → Pagan** (and a compact card in **Settings → Appearance**): Accent (Auto, Gold, Silver), The staff, Presence, Quicksilver motion, Reset.
-- **Command palette** (`⌘K` / `Ctrl+K`): `Pagan: Apply theme`, `Pagan: Toggle the staff`, `Pagan: Re-centre the staff`, `Pagan: Cycle accent (Auto, Gold, Silver)`.
+- **Settings → Plugins → Pagan** (and a compact card in **Settings → Appearance**): Accent (Sun, Gold, Silver), The staff, Presence, Quicksilver motion, Reset. Under **Sun** you see today's sunrise and sunset, where they are reckoned from, and a box to set your own place (`41.02, -84.05` or `41.02N 84.05W`).
+- **Command palette** (`⌘K` / `Ctrl+K`): `Pagan: Apply theme`, `Pagan: Toggle the staff`, `Pagan: Re-centre the staff`, `Pagan: Switch accent (Sun, Gold, Silver)`.
+
+### Sun accent
+
+Sunrise and sunset come from the standard solar equations (within a minute or two outside the polar circles; under the midnight sun it stays gold, in polar night silver). The accent is re-checked every minute. The place is, in order: the one you set in Settings; otherwise the one found from your IP address (a single request to `https://get.geojs.io/v1/ip/geo.json`, cached for a week); otherwise, offline, an estimate from your time zone.
 
 ## Disclosure (Hermes Plugin Catalog Rule 13)
 
-- **Theme-only Desktop plugin** (`provides_tools: []`, `provides_hooks: []`): no Python, no processes, no credentials or files, no telemetry or network requests of its own.
+- **Theme-only Desktop plugin** (`provides_tools: []`, `provides_hooks: []`): no Python, no processes, no credentials or files, no telemetry.
+- **Network**: with the accent on **Sun** and no place set by hand, one GET to `https://get.geojs.io/v1/ip/geo.json` (no cookies) to find your approximate location, at most once a week (retried after 30 minutes if it fails). geojs.io sees your IP address; the plugin keeps only the latitude, longitude, city and region. Locking the accent to Gold or Silver, or setting your place, makes no request.
 - **DOM & styles**: registers through `@hermes/plugin-sdk` (`THEMES_AREA`, `APPEARANCE_AREAS.extra`, `PALETTE_AREA`, `ctx.registerSettingsPage`, `createBudgetedLoop`, `ctx.storage`). All styling ships as the theme's `customCSS`, gated on the Pagan theme being painted. While Pagan is active the plugin mounts one overlay layer (`#pagan-fx`) inside the visible chat pane's zone, sets `data-pagan-tone`, `data-pagan-motion` and `--pg-pos` on `<html>`, and `data-pagan-staff` / `data-pagan-live` on that pane's `[data-chat-surface]`. It never edits Desktop's own elements beyond those attributes; motion uses the Web Animations API. Switching theme or disabling the plugin removes all of it.
 - **Input**: listens for clicks and Ctrl/⌘+N/T (to recognise New chat), composer input (to echo your sent words in Send's light), scroll and resize. Nothing is stored or sent anywhere.
 - **Fonts**: Cormorant Garamond, EB Garamond, Cinzel and Inter (SIL OFL 1.1) load from Google Fonts through Desktop's standard `DesktopTheme.typography.fontUrl`; offline, Desktop's bundled fonts stand in.
-- **Storage**: preferences (accent, staff on/off and position, presence, motion) in plugin-scoped `ctx.storage` (`hermes.plugin.pagan.*`).
+- **Storage**: preferences (accent, your place if you set one, staff on/off and position, presence, motion) and the detected place in plugin-scoped `ctx.storage` (`hermes.plugin.pagan.*`).
 
 ## License
 

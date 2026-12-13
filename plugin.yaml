@@ -3,9 +3,10 @@ version: "0.1.0"
 manifest_version: 2
 description: >-
   Pagan theme for Hermes Desktop, ported from Mercury's Pagan skin (v3 + Quicksilver): true black
-  with antique gold (Light) or quicksilver (Dark), Cormorant, EB Garamond and Cinzel, HERMES in
+  with antique gold by day and quicksilver by night (local sunrise and sunset; lockable to either),
+  Cormorant, EB Garamond and Cinzel, HERMES in
   spaced capitals with a boxed capital on his first reply, steps on a hairline spine, a breathing
-  approval card with the caduceus seal, the monad Send/Stop, "Speak, friend." on every new chat,
+  approval card with the caduceus seal, the monad Send/Stop, a fresh Hermetic principle on every new chat,
   the staff and crown dividing the conversation, the ouroboros presence while he works, and
   Quicksilver motion on send, new chat and landing. Portal shell.
 author: NicholasZCode
