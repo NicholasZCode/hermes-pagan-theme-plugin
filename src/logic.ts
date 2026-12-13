@@ -10,6 +10,13 @@ export const THEME_NAME = 'pagan'
 /** Mercury Pagan v3: gold in Light, silver (Quicksilver) in Dark, both on true black. */
 export const GOLD = '#c8a45e'
 export const SILVER = '#cfd7de'
+/**
+ * Pagan paints the same dark palette for Desktop's Light and Dark settings (the list, header and side
+ * panel stay ash either way), except for this one imperceptible step in `muted`. Desktop paints it as
+ * `--dt-muted`, so the overlay can tell which setting is live and mark the root for the light rules.
+ */
+export const MUTED_DARK = '#0e0e11'
+export const MUTED_LIGHT = '#0e0e12'
 
 export type Tone = 'gold' | 'silver'
 /** Sun (the default) paints gold from sunrise to sunset and silver through the night; Gold or Silver
@@ -74,9 +81,10 @@ export function staffShown(params: { enabled: boolean; paneWidth: number; landin
 
 /** `mm:ss.t`, the presence's running clock. */
 export function clock(ms: number): string {
-  const s = Math.max(0, ms) / 1000
+  // Whole seconds: the presence is refreshed four times a second, not every frame.
+  const s = Math.floor(Math.max(0, ms) / 1000)
   const minutes = Math.floor(s / 60)
-  const seconds = (s % 60).toFixed(1).padStart(4, '0')
+  const seconds = String(s % 60).padStart(2, '0')
   return `${String(minutes).padStart(2, '0')}:${seconds}`
 }
 

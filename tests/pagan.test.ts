@@ -79,9 +79,9 @@ test('the staff: clamped 30-70%, shown only when wanted, wide enough, and not on
 })
 
 test('presence: clock and the voiced line', () => {
-  assert.equal(clock(0), '00:00.0')
-  assert.equal(clock(83_450), '01:23.5')
-  assert.equal(clock(-5), '00:00.0')
+  assert.equal(clock(0), '00:00')
+  assert.equal(clock(83_450), '01:23')
+  assert.equal(clock(-5), '00:00')
   const base = { blocked: false, runningStep: null, streaming: false, doneSteps: 0 }
   assert.equal(presenceLine(base), 'Considering…')
   assert.equal(presenceLine({ ...base, doneSteps: 2 }), 'Weighing what he found…')
@@ -380,4 +380,13 @@ test('built desktop/plugin.js imports only the SDK and React, and registers clea
   assert.equal((store.get('prefs.v2') as { tone: string }).tone, 'sun')
   assert.ok([GOLD, SILVER].includes(primary()))
   for (const dispose of disposers) dispose()
+})
+
+test('light mode: Desktop Light paints the sentinel muted, the dark palette otherwise; light rules key on it', () => {
+  const theme = buildPaganTheme('gold')
+  assert.equal(theme.colors.muted, '#0e0e12')
+  assert.equal(theme.darkColors?.muted, '#0e0e11')
+  assert.equal(theme.colors.background, theme.darkColors?.background, 'the palette stays dark: the light look is the theme CSS')
+  assert.match(PAGAN_CUSTOM_CSS, /\[data-pagan-mode='light'\]/)
+  assert.doesNotMatch(PAGAN_CUSTOM_CSS, /\[data-hermes-mode='light'\]/)
 })

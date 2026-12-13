@@ -4,7 +4,9 @@ import type {
   DesktopThemeColors,
   DesktopThemeTypography
 } from '@hermes/plugin-sdk'
-import { accentsFor, PLUGIN_LABEL, THEME_NAME, type Tone } from './logic'
+import { LIGHT_VARS } from './light'
+import { MARBLE_URL } from './marble'
+import { accentsFor, PLUGIN_LABEL, THEME_NAME, type Tone, MUTED_DARK, MUTED_LIGHT } from './logic'
 
 /*
  * Mercury Pagan v3 + Quicksilver (MERCURY/shell/theme/pagan.css) for Hermes Desktop.
@@ -46,13 +48,13 @@ export const ASH = '#0b0b0b'
 /** Ink on an accent fill: near-black for both gold and silver. */
 const ON_ACCENT = '#0a0906'
 
-export function buildColors(accent: string): DesktopThemeColors {
+export function buildColors(accent: string, mode: 'light' | 'dark' = 'dark'): DesktopThemeColors {
   return {
     background: '#000000',
     foreground: '#ece9e2',
     card: '#070708',
     cardForeground: '#ece9e2',
-    muted: '#0e0e11',
+    muted: mode === 'light' ? MUTED_LIGHT : MUTED_DARK,
     mutedForeground: '#a39f96',
     popover: '#050506',
     popoverForeground: '#ece9e2',
@@ -312,6 +314,17 @@ ${P} .portal-session-row[data-working]::after {
   filter: drop-shadow(0 0 4px ${glow(75)}); will-change: opacity;
   animation: pagan-ribbon-breathe 2.4s ease-in-out infinite;
 }
+/* Done while you were elsewhere (Desktop's unread): the ribbon waits, half-lit and still, until you
+   open the chat. */
+${P} .portal-session-row:not([aria-current=page]):has(> [data-slot=session-status][data-state='unread'])::after {
+  content: ''; position: absolute; inset: auto; left: auto; right: 4px; top: 50%; margin-top: -11px; width: 8px; height: 22px;
+  border-radius: 0; z-index: 1; pointer-events: none; transition: none; opacity: 0.45;
+  background:
+    linear-gradient(var(--pg-acc), var(--pg-acc)) top / 100% 72% no-repeat,
+    linear-gradient(to bottom right, var(--pg-acc) 50%, transparent 50%) left bottom / 50% 28% no-repeat,
+    linear-gradient(to bottom left, var(--pg-acc) 50%, transparent 50%) right bottom / 50% 28% no-repeat;
+}
+${P} .portal-session-row:not([aria-current=page]):has(> [data-slot=session-status][data-state='unread']) [data-slot=session-meta] { margin-right: 12px; }
 /* He needs you: the ribbon flashes on and off. */
 ${P} .portal-session-row:has(> [data-slot=session-status][data-state='needs-input'])::after {
   filter: drop-shadow(0 0 5px ${glow(90)}); will-change: opacity;
@@ -404,10 +417,10 @@ ${P} [data-slot=tool-block][data-tool-row]${RUNNING}::after {
 }
 ${P} [data-slot=tool-block][data-tool-row] [data-slot=tool-glyph] { display: none; }
 ${P} [data-slot=tool-block][data-tool-row]${RUNNING} [data-slot=tool-title] > span {
+  /* Steady ink: a sheen sweeping the text repainted it every frame, and an animation the compositor
+     can't run alone keeps the whole window drawing on the main thread while he works. */
   font: italic 400 calc(var(--conversation-tool-font-size) * 1.2) var(--pg-serif);
-  background: linear-gradient(100deg, #ece9e2 40%, #fff 50%, #ece9e2 60%); background-size: 300% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent; mask-image: none !important;
-  animation: pagan-sheen 2.6s steps(40) infinite;
+  color: #ece9e2; mask-image: none !important;
 }
 ${P} [data-slot=tool-duration], ${P} [data-slot=activity-timer] { font-family: var(--dt-font-mono); }
 ${P} [data-slot=aui_turn-work-summary] [data-slot=disclosure-row-toggle] {
@@ -445,10 +458,19 @@ ${P} [data-slot=composer-surface] { border-color: #2a2a31; }
 /* The edge under the command bar: black into the accent (Desktop paints blue, red, yellow). */
 ${P} .portal-composer-edge { background: linear-gradient(to right, #000, var(--pg-acc-dim) 55%, var(--pg-acc)); }
 ${P} [data-slot=composer-root]:focus-within [data-slot=composer-surface] { border-color: var(--pg-acc-dim); box-shadow: 0 -14px 30px -18px ${glow(55)}; }
-${P} :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk) {
+/* While he works and you've written something, the main button queues it (Desktop's Queue
+   message): it takes the send button's place and look, and Stop returns once the box is empty. */
+${P} [data-slot=composer-root]:has(.portal-composer-queue) .portal-composer-stop { display: none; }
+/* One circle for every state: Send, Talk, Stop and Queue share Desktop's control size exactly; only
+   the mark inside changes (a dot to send or queue, a square to stop). */
+${P} [data-portal-composer] :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk, .portal-composer-queue) {
+  flex: none; width: var(--composer-control-size) !important; height: var(--composer-control-size) !important; min-width: 0; padding: 0; border-radius: 999px !important;
+}
+${P} .portal-composer-queue::after { content: ''; position: absolute; inset: 26%; border-radius: 50%; background: var(--pg-acc); }
+${P} :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk, .portal-composer-queue) {
   position: relative; background: transparent !important; color: var(--pg-acc) !important; box-shadow: inset 0 0 0 2px var(--pg-acc); filter: var(--pg-star);
 }
-${P} :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk) > svg { opacity: 0; }
+${P} :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk, .portal-composer-queue) > svg { opacity: 0; }
 ${P} :is(.portal-composer-send, .portal-composer-talk)::after { content: ''; position: absolute; inset: 26%; border-radius: 50%; background: var(--pg-acc); }
 ${P} .portal-composer-stop::after { content: ''; position: absolute; inset: 32%; border-radius: 1px; background: var(--pg-acc); }
 
@@ -480,9 +502,6 @@ ${P} [data-slot=portal-status-bar] { background: #000; }
 @keyframes pagan-pulse { 50% { opacity: 0.4; } }
 @keyframes pagan-ribbon-breathe { 50% { opacity: 0.4; } }
 @keyframes pagan-ribbon-flash { 50% { opacity: 0; } }
-/* The text sheens step (15 a second): each step repaints the text, which a smooth 60 would do
-   every frame while he works. */
-@keyframes pagan-sheen { from { background-position: 100% 0; } to { background-position: 0 0; } }
 @keyframes pagan-breathe { 50% { box-shadow: 0 0 0 1px ${glow(25)}, 0 0 30px -6px ${glow(45)}; } }
 @keyframes pagan-greet { from { opacity: 0; transform: translateY(10px); filter: blur(3px); } }
 @keyframes pagan-glow { 50% { text-shadow: 0 0 22px ${glow(35)}; } }
@@ -564,9 +583,8 @@ ${F} .who .time { font-family: var(--dt-font-mono); }
 ${F} .act { position: relative; height: 26px; min-width: 360px; margin-top: 6px; overflow: hidden; }
 ${F} .act span {
   position: absolute; left: 0; top: 0; white-space: nowrap; font: italic 400 21px/1.2 var(--pg-serif);
-  background: linear-gradient(100deg, #ece9e2 40%, #fff 50%, #ece9e2 60%); background-size: 300% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: pagan-sheen 2.6s steps(40) infinite, pagan-act-in 0.6s cubic-bezier(0.32, 0.72, 0, 1) both;
+  color: #ece9e2;
+  animation: pagan-act-in 0.6s cubic-bezier(0.32, 0.72, 0, 1) both;
 }
 ${F} .act span.out { animation: pagan-act-out 0.6s cubic-bezier(0.32, 0.72, 0, 1) both; }
 ${F}[data-blocked] .act span { background: none; color: var(--pg-acc); }
@@ -586,7 +604,74 @@ ${F} .presence.ghosted { pointer-events: none; }
 @keyframes pagan-act-out { to { opacity: 0; transform: translateY(-12px); filter: blur(4px); } }
 `
 
-export const PAGAN_CUSTOM_CSS = `/* Pagan for Hermes Desktop */\n${TOKENS}\n${RESTYLE}\n${STAFF_LAYOUT}\n${FX}`
+
+/* ─────────── Light mode: paper and ink in the rail, the chat and the floor; marble where the dark has ash ─────────── */
+const L = `${P}[data-pagan-mode='light']`
+const RAIL = `[data-slot=global-nav].portal-rail`
+const CHAT = `[data-tree-group]:has([data-chat-surface]):not([data-zone-pane='sessions'])`
+const INK = '#181510'
+const RULE = '#e2ded6'
+/* The ash zones: the chat list, the side panel (Overview, Files, Review, Preview), the chat's tab header. */
+const SESSIONS = `[data-tree-group][data-zone-pane='sessions']`
+const PANEL = `[data-tree-group][data-window-end]:not([data-window-start], [data-pane-host], [data-composer-owner], [data-zone-pane='sessions']):not(:has([data-chat-surface]))`
+const HEADER = `${CHAT} > [data-panel-header]`
+const LIGHT = `
+/* Desktop's own light tokens everywhere (menus, dialogs, Settings too), then Pagan's paper accents. */
+${L} body {${LIGHT_VARS}
+  --portal-shadow-floating: 0 1px 2px rgba(24, 21, 16, 0.06), 0 6px 18px rgba(24, 21, 16, 0.08);
+  --portal-shadow-composer: 0 6px 22px rgba(24, 21, 16, 0.08);
+  /* The marble shows through the list's own fills. */
+  --portal-sidebar-background: transparent;
+  --portal-sidebar-panel-background: transparent;
+  --portal-page-sidebar-background: transparent;
+  /* The accent at ink depth so it reads on paper: antique gold goes bronze, quicksilver goes pewter.
+     Starlight is a glow for the dark; on paper it would only blur. */
+  --pg-acc: oklch(from var(--theme-primary) 0.52 calc(c * 1.15) h);
+  --pg-acc-dim: oklch(from var(--theme-primary) 0.8 calc(c * 0.8) h);
+  --pg-star: none;
+  --pg-star-text: none;
+  color: ${INK};
+}
+${L}, ${L} body, ${L} [data-contrib-shell] { background: #fff !important; }
+${L} ${RAIL}, ${L} ${CHAT}, ${L} [data-slot=portal-status-bar] { background: #fff; }
+${L} [data-slot=portal-status-bar] { color: #4a453c; border-top: 1px solid ${RULE}; }
+/* One slab of marble behind the list, the panel and the tab header: fixed to the window, so the veins
+   run on from one to the next. */
+${L} :is(${SESSIONS}, ${PANEL}, ${HEADER}) {
+  background: #f1efea url("${MARBLE_URL}") center / cover fixed !important;
+}
+${L} ${PANEL} > [data-panel-header]::before { background: transparent; }
+${L} :is(${SESSIONS}, ${PANEL}) { box-shadow: inset 0 0 0 1px rgba(24, 21, 16, 0.05); }
+
+${L} ${RAIL} .portal-nav-row[aria-current=page] { background: #f4f2ed; color: ${INK}; box-shadow: inset 0 0 0 1px var(--pg-acc-dim); }
+${L} [data-slot=rail-divider] { border-color: ${RULE}; }
+${L} .portal-sidebar-wordmark { color: #6f6a60; }
+${L} .portal-agent-projects + .portal-session-list:has([data-slot=row-button])::before {
+  color: #6f6a60; background-image: linear-gradient(${RULE}, ${RULE});
+}
+${L} ${CHAT} ${DOCK}::after { color: ${INK}; text-shadow: none; }
+${L} [data-slot=composer-surface] { border-color: ${RULE}; }
+${L} .portal-composer-edge { background: linear-gradient(to right, #fff, var(--pg-acc-dim) 55%, var(--pg-acc)); }
+${L} [data-slot=tool-block][data-tool-row]::before { background: ${RULE}; }
+${L} [data-slot=tool-block][data-tool-row]::after { background: #fff; }
+${L} [data-slot=tool-block][data-tool-row]${RUNNING}::after { background: radial-gradient(circle, var(--pg-acc) 0 2.5px, #fff 3px); }
+${L} [data-slot=tool-block][data-tool-row]${RUNNING} [data-slot=tool-title] > span,
+${L} #pagan-fx .act span { color: ${INK}; }
+${L} [data-slot=tool-approval-stack] [data-slot=card-stack] > * { background: #faf8f3; }
+${L} [data-slot=tool-approval-card]::before { background: #fff; box-shadow: 0 0 0 4px #fff; }
+${L} [data-slot=aui_user-message-root] .composer-human-message::after { background: #fff; }
+${L} #pagan-fx :is(.prin, .ghost, .gw) { color: ${INK}; }
+${L} #pagan-fx .foot { background: #fff; }
+${L} #pagan-fx .who { color: #6f6a60; }
+${L} .aui-md { color: #2a261f; }
+${L} .aui-md code { color: ${INK}; background: #f1eee7; }
+${L} [data-slot=tool-approval-card] > div:first-child { color: ${INK}; }
+${L} :is([data-slot=tool-approval-card] pre, [data-slot=tool-approval-target]) { color: #2a261f; }
+${L} [data-slot=tool-block] [data-slot=tool-title] { color: #6f6a60; }
+${L} [data-slot=aui_thinking-disclosure] [data-slot=disclosure-row-toggle] > span > span > span:first-child { color: #6f6a60; }
+`
+
+export const PAGAN_CUSTOM_CSS = `/* Pagan for Hermes Desktop */\n${TOKENS}\n${RESTYLE}\n${STAFF_LAYOUT}\n${FX}\n${LIGHT}`
 
 export function buildPaganTheme(choice: Tone): DesktopTheme {
   const { light, dark } = accentsFor(choice)
@@ -594,7 +679,7 @@ export function buildPaganTheme(choice: Tone): DesktopTheme {
     name: THEME_NAME,
     label: PLUGIN_LABEL,
     description: 'Mercury’s Pagan skin: true black, antique gold or quicksilver, Garamond and Cinzel, the staff and the ouroboros',
-    colors: buildColors(light),
+    colors: buildColors(light, 'light'),
     darkColors: buildColors(dark),
     typography: PAGAN_TYPOGRAPHY,
     terminal: buildTerminal(light),
