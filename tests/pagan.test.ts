@@ -192,36 +192,175 @@ function splitTopLevel(list: string): string[] {
   return parts
 }
 
-test('custom CSS: every rule is gated on Pagan, the principle is keyed to every landing, motion opt-outs exist', () => {
+test('custom CSS: every rule is gated on Pagan, lean accents only, zero extra :has() rules, motion opt-outs exist', () => {
   const css = PAGAN_CUSTOM_CSS.replace(/\/\*[\s\S]*?\*\//g, '')
   // Every selector list starts from the Pagan gate (keyframes and media blocks aside).
   const selectors = [...css.matchAll(/(^|\n)([^@\n{}][^{}]*)\{/g)].map(m => m[2]!.trim()).filter(s => !/^(from|to|\d|[\d.]+%)/.test(s))
-  assert.ok(selectors.length > 60, `parsed only ${selectors.length} selectors`)
+  assert.ok(selectors.length > 20, `parsed only ${selectors.length} selectors`)
   for (const s of selectors) {
     for (const part of splitTopLevel(s)) {
       assert.match(part.trim(), /^:root:root\[data-shell='portal'\]\[data-custom-skin\]:is\(\[data-hermes-theme="pagan"\]/, `ungated selector: ${part.slice(0, 80)}`)
     }
   }
+  // Typography: Cormorant Garamond across display, body UI (including sidenav), and prose; composer chip sigils.
+  const theme = buildPaganTheme('gold')
+  assert.match(theme.typography?.fontSans ?? '', /Cormorant Garamond/)
+  assert.match(css, /--portal-font-display:\s*'Cormorant Garamond'/)
+  assert.match(css, /--portal-font-body:[^;]*'Cormorant Garamond'/)
+  assert.match(css, /\[data-slot=coding-status-folder\]::before/)
+  assert.match(css, /\[data-testid=model-pill\] > span:first-child::before/)
+  assert.match(css, /\[data-testid=reasoning-pill\] > span:first-child::before/)
+  assert.match(css, /\.aui-md \{ font-family: var\(--pg-book\);/)
+
+  // Landing screen (dead-centered dock padding, crown seat, principle) & single Space-style newcomer guard — ZERO other :has() rules anywhere in PAGAN_CUSTOM_CSS.
+  assert.match(css, /\[data-chat-landing='true'\] \[data-slot='composer-dock'\]\[data-redesigned-composer\]:not\(\[data-popped-out\]\) \{ padding-top: min\(230px, 26vh\); \}/)
+  assert.match(css, /\[data-chat-landing='true'\] \[data-slot='composer-dock'\]\[data-redesigned-composer\]:not\(\[data-popped-out\]\)::before \{\s*content: ''; order: -2; width: 120px; height: 80px;/)
   assert.match(css, /\[data-chat-landing='true'\] \[data-slot='composer-dock'\]\[data-redesigned-composer\]:not\(\[data-popped-out\]\)::after \{\s*content: var\(--pg-principle, /)
-  assert.doesNotMatch(css, /Speak, friend/)
-  // Black and ash: the side panel shares the chat list's ash; the rail and the chat are true black,
-  // the chat's tab header ash.
-  assert.match(css, /--portal-sidebar-panel-background: var\(--pg-ash\);/)
-  assert.match(css, /\[data-tree-group\]\[data-pagan-zone='panel'\] \{\s*background: var\(--pg-ash\) !important;/)
-  assert.match(css, /\[data-slot=global-nav\]\.portal-rail \{ background: #000; \}/)
-  assert.match(css, /\[data-tree-group\]\[data-pagan-zone='chat'\] \{ background: #000; \}/)
-  assert.match(css, /\[data-tree-group\]\[data-pagan-zone='chat'\] > \[data-panel-header\] \{ background-color: var\(--pg-ash\); \}/)
-  assert.doesNotMatch(css, /\[data-hermes-theme\^="pagan-accent-"\]\)\s*\*|\[data-slot=global-nav-badge\]\s+\*/)
-  assert.doesNotMatch(css, /\[data-tree-group\]:has\(\[data-chat-surface\]\)/)
-  assert.doesNotMatch(css, /fixed !important/)
-  assert.doesNotMatch(css, /pagan-crown-glow/)
   assert.match(css, /\[data-chat-landing='true'\] \.discovery-landing-greeting\[data-moment\] \{ display: none; \}/)
   assert.match(css, /:has\(> \.discovery-landing-greeting:not\(\[data-moment\]\)\)::after \{ content: none; \}/)
-  assert.match(css, /\[data-pagan-motion='off'\][^{]*#pagan-fx[^{]*\{ animation: none !important; \}/)
+  const allowedGuard = ':has(> .discovery-landing-greeting:not([data-moment]))'
+  assert.ok(css.includes(allowedGuard), 'expected the single landing newcomer :has() guard')
+  assert.doesNotMatch(css.replaceAll(allowedGuard, ''), /:has\(/, 'found unexpected :has() rule outside the landing newcomer guard')
+
+  // Space-style Horizontal Close -> Open Aperture (#pagan-aperture) CSS: top/bottom shutters, seam hairlines, horizontal beam, sweep/open phases, light mode, motion opt-outs.
+  assert.match(css, /#pagan-aperture \{\s*position: absolute; inset: 0; z-index: 9999; pointer-events: none; overflow: hidden; contain: strict;\s*\}/)
+  assert.match(css, /#pagan-aperture :is\(\.pg-ap-top, \.pg-ap-bottom\) \{\s*position: absolute; left: 0; right: 0; height: 50%; background: #000; will-change: transform;\s*\}/)
+  assert.match(css, /\[data-pagan-mode='light'\] #pagan-aperture :is\(\.pg-ap-top, \.pg-ap-bottom\) \{ background: #fff; \}/)
+  assert.match(css, /#pagan-aperture \.pg-ap-top \{ top: 0; \}/)
+  assert.match(css, /#pagan-aperture \.pg-ap-bottom \{ bottom: 0; \}/)
+  assert.match(css, /#pagan-aperture :is\(\.pg-ap-top, \.pg-ap-bottom\)::after \{[^}]*height: 1px;[^}]*linear-gradient\(to right, transparent, color-mix\(in srgb, var\(--pg-acc\) 75%, transparent\) 22%, var\(--pg-acc\) 50%, color-mix\(in srgb, var\(--pg-acc\) 75%, transparent\) 78%, transparent\)/)
+  assert.match(css, /#pagan-aperture \.pg-ap-top::after \{ bottom: 0; \}/)
+  assert.match(css, /#pagan-aperture \.pg-ap-bottom::after \{ top: 0; \}/)
+  assert.match(css, /#pagan-aperture \.pg-ap-h \{[^}]*top: 50%; left: 0; right: 0; height: 2px; margin-top: -1px;/)
+  assert.match(css, /#pagan-aperture\[data-phase='sweep'\] \.pg-ap-top \{ animation: pg-ap-top-sweep 1\.05s both; \}/)
+  assert.match(css, /#pagan-aperture\[data-phase='sweep'\] \.pg-ap-bottom \{ animation: pg-ap-bottom-sweep 1\.05s both; \}/)
+  assert.match(css, /#pagan-aperture\[data-phase='sweep'\] \.pg-ap-h \{ animation: pg-ap-beam-sweep 1\.05s/)
+  assert.match(css, /#pagan-aperture\[data-phase='open'\] \.pg-ap-top \{ animation: pg-ap-top-open 0\.68s cubic-bezier\(0\.75, 0, 0\.2, 1\) 0\.24s both; \}/)
+  assert.match(css, /#pagan-aperture\[data-phase='open'\] \.pg-ap-bottom \{ animation: pg-ap-bottom-open 0\.68s cubic-bezier\(0\.75, 0, 0\.2, 1\) 0\.24s both; \}/)
+  assert.match(css, /#pagan-aperture\[data-phase='open'\] \.pg-ap-h \{ animation: pg-ap-beam-open 0\.42s cubic-bezier\(0\.22, 1, 0\.36, 1\) both; \}/)
+  assert.match(css, /@keyframes pg-ap-top-sweep \{[\s\S]*?22% \{ transform: translateY\(0\); \}[\s\S]*?38% \{ transform: translateY\(0\);[\s\S]*?100% \{ transform: translateY\(-100%\); \}/)
+  assert.match(css, /@keyframes pg-ap-bottom-sweep \{[\s\S]*?22% \{ transform: translateY\(0\); \}[\s\S]*?38% \{ transform: translateY\(0\);[\s\S]*?100% \{ transform: translateY\(100%\); \}/)
+  assert.match(css, /@keyframes pg-ap-beam-sweep \{[\s\S]*?0%, 18% \{ opacity: 0; transform: scaleX\(0\); \}[\s\S]*?34% \{ opacity: 1; transform: scaleX\(1\); \}[\s\S]*?52%, 100% \{ opacity: 0; transform: scaleX\(1\); \}/)
+  assert.match(css, /@keyframes pg-ap-top-open \{[\s\S]*?translateY\(0\)[\s\S]*?translateY\(-100%\)/)
+  assert.match(css, /@keyframes pg-ap-bottom-open \{[\s\S]*?translateY\(0\)[\s\S]*?translateY\(100%\)/)
+  assert.match(css, /@keyframes pg-ap-beam-open \{[\s\S]*?scaleX\(0\)[\s\S]*?scaleX\(1\)/)
+  assert.doesNotMatch(css, /\.pg-ap-tl|\.pg-ap-tr|\.pg-ap-bl|\.pg-ap-br|\.pg-ap-v/)
+  assert.match(css, /\[data-pagan-motion='off'\] #pagan-aperture \{ display: none !important; \}/)
+
+  // Core minimal Tier II accents kept.
+  assert.match(css, /--portal-sidebar-panel-background: var\(--pg-ash\);/)
+  assert.match(css, /\[data-slot=global-nav\]\.portal-rail \{ background: #000; \}/)
+  assert.match(css, /\[data-slot=global-nav-badge\]::before \{\s*content: '☿';/)
+  assert.match(css, /\[data-slot=composer-root\]:focus-within \[data-slot=composer-surface\] \{ border-color: var\(--pg-acc-dim\); box-shadow: 0 -14px 30px -18px color-mix\(in srgb, var\(--pg-acc\) 55%, transparent\); \}/)
+  assert.match(css, /\.portal-composer-edge \{ background: linear-gradient\(to right, #000, [^}]*var\(--pg-acc\)\); \}/)
+  assert.match(css, /\.portal-composer-queue ~ \.portal-composer-stop \{ display: none; \}/)
+  assert.match(css, /\[data-slot=aui_response-group\]::before \{\s*content: 'Hermes';/)
+  assert.match(css, /\[data-slot=aui_user-message-root\] \{ position: relative !important; top: auto !important; \}/)
+  assert.match(css, /\.sticky-human-clamp \{ max-height: none !important; overflow: visible !important; cursor: auto; -webkit-mask-image: none !important; mask-image: none !important; \}/)
+  assert.match(css, /\[data-sticky-prompt-clip\] \{ clip-path: none !important; \}/)
+  assert.match(css, /\[data-slot='aui_sticky-prompt-edge'\] \{ display: none !important; \}/)
+  assert.match(css, /\[data-slot=aui_user-message-root\] \.composer-human-message \{ background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding-inline: 0; \}/)
+  assert.match(css, /\[data-slot=aui_user-message-root\] \[data-slot=aui_user-message-text\] \{ text-align: right; \}/)
+
+  // Pure-CSS static 1/3-2/3 Spine of Light on wide viewports (open chat only, zero JS / zero extra :has()).
+  assert.match(css, /--pg-pos:\s*0\.3333;/)
+  assert.match(css, /--pg-gap:\s*26px;/)
+  assert.match(css, /--pg-crown:\s*url\("data:image\/svg\+xml,%3Csvg xmlns='http:\/\/www\.w3\.org\/2000\/svg' viewBox='0 0 120 80'/)
+  assert.match(css, /@media \(min-width: 960px\)/)
+  const chatOpen = `\\[data-chat-surface\\]:not\\(\\[data-chat-landing='true'\\]\\)`
+  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_thread-content\\] \\{ position: relative; padding-top: 58px; \\}`))
+  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_thread-content\\]::before \\{\\s*content: ''; position: absolute; left: calc\\(var\\(--pg-pos\\) \\* \\(100% - 2rem\\) \\+ 1rem\\); top: 50px; bottom: 24px;[^}]*background: linear-gradient\\(var\\(--pg-acc\\), var\\(--pg-acc\\) calc\\(100% - 24px\\), transparent\\);`))
+  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_thread-content\\]::after \\{\\s*content: ''; position: absolute; left: calc\\(var\\(--pg-pos\\) \\* \\(100% - 2rem\\) \\+ 1rem\\); top: 10px;\\s*width: 64px; height: 42px; margin-left: -32px; pointer-events: none;\\s*background: var\\(--pg-acc\\); opacity: 0\\.88;\\s*-webkit-mask: var\\(--pg-crown\\) center \\/ contain no-repeat; mask: var\\(--pg-crown\\) center \\/ contain no-repeat;\\s*filter: var\\(--pg-star\\);`))
+  assert.match(css, /\[data-chat-surface\]\[data-pagan-sending\] \[data-slot=aui_thread-content\]::before,\s*[^\n]*\[data-chat-surface\]\[data-pagan-sending\] \[data-slot=aui_thread-content\]::after \{ opacity: 0 !important; \}/)
+  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_user-message-root\\] \\{\\s*padding-right: calc\\(\\(1 - var\\(--pg-pos\\)\\) \\* 100% \\+ 1rem \\+ var\\(--pg-gap\\)\\) !important;\\s*\\}`))
+  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_user-message-root\\] \\[data-slot=aui_user-bubble-actions\\] \\{ align-items: flex-end; \\}`))
+  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_user-bubble-tail\\] \\{\\s*inset: 0 0 auto auto !important; height: 20px; align-items: center; opacity: 1 !important;\\s*\\}`))
+  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_user-message-root\\] \\.composer-human-message \\{ overflow: visible; padding-top: 24px; \\}`))
+  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_user-message-root\\] \\.composer-human-message::after \\{\\s*content: ''; position: absolute; right: calc\\(-1 \\* var\\(--pg-gap\\) - 4px\\); top: 6px; width: 8px; height: 8px; box-sizing: border-box;[^}]*background: #000;`))
+  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_response-group\\] \\{\\s*position: relative; width: auto; max-width: none;\\s*margin-left: calc\\(var\\(--pg-pos\\) \\* 100% \\+ var\\(--pg-gap\\)\\);\\s*\\}`))
+  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_response-group\\]::after \\{[^}]*transform: rotate\\(45deg\\); filter: var\\(--pg-star\\);`))
+  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=tool-approval-stack\\] \\{\\s*position: relative; z-index: 3; width: min\\(400px, 92%\\); max-width: none;`))
+  assert.match(css, new RegExp(`\\[data-pagan-mode='light'\\] ${chatOpen} \\[data-slot=aui_user-message-root\\] \\.composer-human-message::after \\{ background: #fff; \\}`))
+  // Chat transcript scrollbar: strictly scoped to [data-slot=aui_thread-viewport], never universal/unscoped.
+  assert.match(css, /\[data-slot=aui_thread-viewport\]::-webkit-scrollbar-thumb/)
+  assert.doesNotMatch(css, /\*\s*::-webkit-scrollbar/)
+  assert.doesNotMatch(css, /(^|[,\s{])::-webkit-scrollbar/)
+  for (const m of css.matchAll(/([^\s,{]+)::-webkit-scrollbar/g)) {
+    assert.equal(m[1], '[data-slot=aui_thread-viewport]', `unexpected scrollbar target: ${m[0]}`)
+  }
+  // Sidebar typography & project-tree hairlines (dark + light wordmark).
+  assert.match(css, /\.portal-sidebar-wordmark \{ font: 500 calc\(12px \* var\(--pg-type\)\)\/1 var\(--pg-caps\); letter-spacing: 0\.32em; text-transform: uppercase; color: #a39f96; \}/)
+  assert.match(css, /\.portal-sidebar \[data-slot=agent-heading\]\[data-active-agent\] \{ --portal-agent-card-rule: var\(--pg-acc-dim\); \}/)
+  assert.match(css, /\[data-slot=row-button\] \[data-slot=session-title\] \{ font-size: calc\(var\(--portal-type-ui-size\) \* 1\.04\); font-weight: 500; \}/)
+  assert.match(css, /\.portal-project-row \.portal-project-name \{ font-weight: 600; letter-spacing: 0\.01em; \}/)
+  assert.match(css, /\.portal-project-group\[data-open\] > \.portal-project-item \.portal-project-row svg:first-child \{ color: var\(--pg-acc\); \}/)
+  assert.match(css, /\.portal-project-chats \{ position: relative; margin-left: 18px; padding-left: 6px !important; \}/)
+  assert.match(css, /\.portal-project-chats::before \{ content: ''; position: absolute; left: 0; top: 2px; bottom: 8px; width: 1px; background: linear-gradient\(var\(--pg-acc-dim\), color-mix\(in srgb, var\(--pg-acc-dim\) 25%, transparent\)\); \}/)
+  assert.match(css, /\.portal-project-chats \.portal-session-row::before \{ content: ''; position: absolute; inset: auto; left: -6px; top: 50%; width: 8px; height: 1px; border-radius: 0; background: var\(--pg-acc-dim\); opacity: 0\.7; z-index: 0; \}/)
+  assert.match(css, /\[data-pagan-mode='light'\] \.portal-sidebar-wordmark \{ color: #6f6a60; \}/)
+  assert.match(css, /\[data-pagan-motion='off'\][^{]*\{ animation: none !important; \}/)
   assert.match(css, /@media \(prefers-reduced-motion: reduce\)/)
-  // Running steps are found by Desktop's spinner role, not its English label.
-  assert.doesNotMatch(css, /aria-label=Running/)
-  assert.match(css, /:has\(\[data-slot=tool-glyph\] \[role=status\]\)/)
+
+  // Quicksilver starlight glow: defined on Silver tone, applied to key glyphs/accents, reset in light mode.
+  assert.match(css, /\[data-pagan-tone='silver'\]\s*\{[^}]*--pg-star:\s*drop-shadow\([^}]*--pg-star-text:\s*0 0 6px/)
+  assert.match(css, /\[data-pagan-mode='light'\] body\s*\{[^}]*--pg-star:\s*none;[^}]*--pg-star-text:\s*none;/)
+  assert.match(css, /\[data-slot=global-nav-badge\]::before\s*\{[^}]*text-shadow:\s*var\(--pg-star-text\);/)
+  assert.match(css, /\[data-slot=aui_response-group\]::before\s*\{[^}]*text-shadow:\s*var\(--pg-star-text\);/)
+  assert.match(css, /:is\(\.portal-composer-send, \.portal-composer-stop, \.portal-composer-talk, \.portal-composer-queue\)\s*\{[^}]*filter:\s*var\(--pg-star\);/)
+  assert.match(css, /\.aui-md ul > li::before\s*\{[^}]*filter:\s*var\(--pg-star\);/)
+
+  // Side-panel & tab-header ash (dark mode) and Carrara marble (light mode), pure CSS with no :has() or fixed !important.
+  const panelSel = `\\[data-tree-group\\]\\[data-window-end\\]:not\\(\\[data-window-start\\], \\[data-pane-host\\], \\[data-composer-owner\\], \\[data-zone-pane='sessions'\\]\\)`
+  assert.match(css, new RegExp(`${panelSel} \\{ background: var\\(--pg-ash\\) !important; \\}`))
+  assert.match(css, new RegExp(`${panelSel} > \\[data-panel-header\\]::before \\{ background: var\\(--pg-ash\\); \\}`))
+  assert.match(css, /\[data-tree-group\]:not\(\[data-zone-pane='sessions'\]\) > \[data-panel-header\] \{ background-color: var\(--pg-ash\); \}/)
+  assert.match(css, new RegExp(`\\[data-pagan-mode='light'\\] :is\\(\\[data-tree-group\\]\\[data-zone-pane='sessions'\\], ${panelSel}, \\[data-panel-header\\]\\) \\{\\s*background: #f1efea url\\("[^"]+"\\) center / cover !important;\\s*\\}`))
+  assert.match(css, new RegExp(`\\[data-pagan-mode='light'\\] ${panelSel} > \\[data-panel-header\\]::before \\{ background: transparent; \\}`))
+  assert.match(css, new RegExp(`\\[data-pagan-mode='light'\\] :is\\(\\[data-tree-group\\]\\[data-zone-pane='sessions'\\], ${panelSel}\\) \\{ box-shadow: inset 0 0 0 1px rgba\\(24, 21, 16, 0\\.05\\); \\}`))
+
+  // #10 Tool approval card (static lean version: caduceus token, medallion crest, serif title, caps buttons, light mode).
+  assert.match(css, /--pg-caduceus:\s*url\("data:image\/svg\+xml,/)
+  assert.match(css, /\[data-slot=tool-approval-stack\] \[data-slot=card-stack\] > \* \{ margin-top: 18px; overflow: visible; border-radius: 2px; border-color: var\(--pg-acc\) !important; background: #030303; \}/)
+  assert.match(css, /\[data-slot=tool-approval-card\] \{ position: relative; padding-top: 16px; \}/)
+  assert.match(css, /\[data-slot=tool-approval-card\]::before \{ content: ''; position: absolute; left: 50%; top: -18px; width: 34px; height: 34px; transform: translateX\(-50%\); border: 1px solid var\(--pg-acc\); border-radius: 50%; background: #000; box-shadow: 0 0 0 4px #000; \}/)
+  assert.match(css, /\[data-slot=tool-approval-card\]::after \{ content: ''; position: absolute; left: 50%; top: -12px; width: 22px; height: 22px; transform: translateX\(-50%\); background: var\(--pg-acc\); -webkit-mask: var\(--pg-caduceus\) center \/ contain no-repeat; mask: var\(--pg-caduceus\) center \/ contain no-repeat; \}/)
+  assert.match(css, /\[data-slot=tool-approval-card\] > div:first-child \{ justify-content: center; font: 500 18px\/1 var\(--pg-serif\); letter-spacing: 0\.02em; color: #ece9e2; \}/)
+  assert.match(css, /\[data-slot=tool-approval-card\] > div:first-child svg \{ display: none; \}/)
+  assert.match(css, /\[data-slot=tool-approval-card\] pre, [^\n]*\[data-slot=tool-approval-target\] \{ text-align: center; color: #dfe6ea; \}/)
+  assert.match(css, /\[data-slot=tool-approval-actions\] \{ justify-content: center; gap: 8px; padding-bottom: 12px; \}/)
+  assert.match(css, /\[data-slot=tool-approval-actions\] \[data-slot=button\] \{ border-radius: 2px; padding: 8px 12px; font: 500 10px\/1 var\(--pg-caps\); letter-spacing: 0\.16em; text-transform: uppercase; \}/)
+  assert.match(css, /\[data-slot=tool-approval-actions\] \[data-slot=button\]\[data-variant=default\] \{ background: var\(--pg-acc\); color: var\(--pg-on-acc\); \}/)
+  assert.match(css, /\[data-pagan-mode='light'\] \[data-slot=tool-approval-stack\] \[data-slot=card-stack\] > \* \{ background: #faf8f3; \}/)
+  assert.match(css, /\[data-pagan-mode='light'\] \[data-slot=tool-approval-card\]::before \{ background: #fff; box-shadow: 0 0 0 4px #fff; \}/)
+  assert.match(css, /\[data-pagan-mode='light'\] \[data-slot=tool-approval-card\] > div:first-child \{ color: #181510; \}/)
+  assert.match(css, /\[data-pagan-mode='light'\] :is\(\[data-slot=tool-approval-card\] pre, \[data-slot=tool-approval-target\]\) \{ color: #2a261f; \}/)
+
+  // #11 Work trail styling (static lean version: italic serif thinking row, timeline rail & check nodes, mono timers, caps summary pill, light mode).
+  assert.match(css, /\[data-slot=aui_thinking-disclosure\] \[data-slot=disclosure-row-toggle\] > span > span > span:first-child \{ flex: none; overflow: visible; padding-right: 2px; font: italic 400 calc\(var\(--conversation-tool-font-size\) \* 1\.18\) var\(--pg-serif\); color: #a39f96; \}/)
+  assert.match(css, /\[data-slot=tool-block\]\[data-tool-row\] \{ position: relative; padding-left: 22px; \}/)
+  assert.match(css, /\[data-slot=tool-block\]\[data-tool-row\]::before \{ content: ''; position: absolute; left: 6px; top: 0; bottom: 0; width: 1px; background: #2a2a31; \}/)
+  assert.match(css, /\[data-slot=tool-block\]\[data-tool-row\]::after \{ content: '✓'; position: absolute; left: 0; top: calc\(var\(--conversation-line-height, 1\.5em\) \/ 2 - 7px\); width: 13px; height: 13px; border: 1px solid var\(--pg-acc-dim\); border-radius: 50%; background: #000; color: var\(--pg-acc\); font: 8px\/12px var\(--portal-font-body\); text-align: center; \}/)
+  assert.match(css, /\[data-slot=tool-block\]\[data-tool-row\] \[data-slot=tool-glyph\] \{ display: none; \}/)
+  assert.match(css, /\[data-slot=tool-duration\], [^\n]*\[data-slot=activity-timer\] \{ font-family: var\(--dt-font-mono\); \}/)
+  assert.match(css, /\[data-slot=aui_turn-work-summary\] \[data-slot=disclosure-row-toggle\] \{ border: 1px solid var\(--pg-acc-dim\); border-radius: 999px; padding: 2px 10px; font: 500 10px\/1\.6 var\(--pg-caps\); letter-spacing: 0\.14em; text-transform: uppercase; \}/)
+  assert.match(css, /\[data-pagan-mode='light'\] \[data-slot=tool-block\]\[data-tool-row\]::before \{ background: #e2ded6; \}/)
+  assert.match(css, /\[data-pagan-mode='light'\] \[data-slot=tool-block\]\[data-tool-row\]::after \{ background: #fff; \}/)
+  assert.match(css, /\[data-pagan-mode='light'\] \[data-slot=tool-block\] \[data-slot=tool-title\] \{ color: #6f6a60; \}/)
+  assert.match(css, /\[data-pagan-mode='light'\] \[data-slot=aui_thinking-disclosure\] \[data-slot=disclosure-row-toggle\] > span > span > span:first-child \{ color: #6f6a60; \}/)
+
+  // Heavy / retired blocks are completely gone.
+  assert.doesNotMatch(css, /#pagan-fx/)
+  assert.doesNotMatch(css, /data-pagan-staff/)
+  assert.doesNotMatch(css, /data-pagan-live/)
+  assert.doesNotMatch(css, /data-pagan-fold/)
+  assert.doesNotMatch(css, /data-pagan-chats/)
+  assert.doesNotMatch(css, /data-pagan-zone/)
+  assert.doesNotMatch(css, /pagan-ribbon/)
+  assert.doesNotMatch(css, /pagan-breathe/)
+  assert.doesNotMatch(css, /pagan-pulse/)
+  assert.doesNotMatch(css, /fixed !important/)
+  assert.doesNotMatch(css, /::first-letter/)
+  assert.doesNotMatch(css, /Speak, friend/)
 })
 
 test('new-chat greeting: a fresh Hermetic principle on every landing, never the one just shown', async () => {
@@ -263,40 +402,14 @@ test('orrery: six wanderers, syzygy takes the short way up, the send runs in ord
   assert.equal(rgbOf('var(--x)'), null)
 })
 
-test('long prompts: fold past five lines, never a prompt of exactly five', async () => {
+test('long prompts pure logic: fold past five lines, never a prompt of exactly five', async () => {
   const { promptFolds, PROMPT_FOLD_LINES } = await import('../src/logic')
   assert.equal(PROMPT_FOLD_LINES, 5)
   assert.equal(promptFolds(5 * 24, 24), false)
   assert.equal(promptFolds(5 * 24 + 4, 24), false)
   assert.equal(promptFolds(6 * 24, 24), true)
   assert.equal(promptFolds(600, 0), false)
-  const css = PAGAN_CUSTOM_CSS.replace(/\/\*[\s\S]*?\*\//g, '')
-  assert.match(css, /\[data-pagan-fold='closed'\] \[data-slot=aui_user-message-text\] \{\s*max-height: 5lh; overflow: hidden;/)
-  assert.match(css, /\[data-pagan-fold\] :has\(> \[data-slot=aui_user-message-text\]\)::after \{\s*content: 'Show all \\25BE'/)
-  assert.match(css, /\[data-pagan-fold='open'\] :has\(> \[data-slot=aui_user-message-text\]\)::after \{ content: 'Show less \\25B4'; \}/)
-  // The landing keeps the crown's room; the overlay draws the crown itself.
-  assert.match(css, /::before \{\s*content: ''; order: -2; width: 120px; height: 80px;/)
-  assert.doesNotMatch(css, /content: '☿'; order: -2/)
-})
-
-test('custom CSS: the ribbon carries the chat state, the prompt never pins, the edge runs black to the accent, type a size up', () => {
-  const css = PAGAN_CUSTOM_CSS.replace(/\/\*[\s\S]*?\*\//g, '')
-  // No row numbers and no status dot: the titles get the room.
-  assert.doesNotMatch(css, /counter\(pg-row/)
-  assert.match(css, /\.portal-session-row > \[data-slot=session-status\] \{ display: none; \}/)
-  // The ribbon: centred on its row, on the open chat and on working / needs-you chats.
-  assert.match(css, /\.portal-session-row:is\(\[aria-current=page\], \[data-working\], :has\(> \[data-slot=session-status\]\[data-state='needs-input'\]\)\)::after \{[^}]*top: 50%; margin-top: -11px;/)
-  assert.match(css, /\.portal-session-row\[data-working\]::after \{[^}]*animation: pagan-ribbon-breathe/)
-  assert.match(css, /\.portal-session-row\[data-working\] \[data-slot=session-meta\] \{ display: none; \}/, 'no status words in the list: the ribbon carries the state')
-  assert.match(css, /\[data-state='needs-input'\]\)::after \{[^}]*animation: pagan-ribbon-flash 1\.1s steps\(1, end\) infinite;/)
-  assert.match(css, /\.portal-agent-projects \+ \.portal-session-list[^{]*::before \{\s*content: '▾\\2002 Chats'/)
-  assert.match(css, /\[data-pagan-chats='folded'\] \.portal-agent-projects \+ \.portal-session-list > :not\(:has\(\[aria-current=page\]\)\) \{ display: none !important; \}/)
   assert.equal(sanitizePrefs({ chatsFolded: true }).chatsFolded, true)
-  assert.match(css, /\[data-slot=aui_user-message-root\] \{ position: relative !important;/)
-  assert.match(css, /\[data-sticky-prompt-clip\] \{ clip-path: none !important; \}/)
-  assert.match(css, /\.portal-composer-edge \{ background: linear-gradient\(to right, #000, [^}]*var\(--pg-acc\)\); \}/)
-  assert.match(css, /--portal-type-ui-size: calc\(0\.875rem \* var\(--pg-type\)\);/)
-  assert.match(css, /--conversation-text-base-size: calc\(0\.875rem \* var\(--pg-type\)\);/)
 })
 
 test('built desktop/plugin.js imports only the SDK and React, and registers cleanly', async () => {
@@ -361,7 +474,7 @@ test('built desktop/plugin.js imports only the SDK and React, and registers clea
   assert.equal(themes.length, 1)
   assert.equal((themes[0]!.data as { name: string }).name, 'pagan')
   assert.ok(registered.some(c => c.area === 'appearance.extra'))
-  assert.equal(registered.filter(c => c.area === 'palette').length, 5)
+  assert.equal(registered.filter(c => c.area === 'palette').length, 2)
   assert.equal(pages[0]?.title, 'Pagan')
 
   // Sun first (gold or silver by the clock); the accent command cycles to a gold lock, a silver lock,
@@ -395,15 +508,155 @@ test('light mode: Desktop Light paints the sentinel muted, the dark palette othe
   assert.doesNotMatch(PAGAN_CUSTOM_CSS, /\[data-hermes-mode='light'\]/)
 })
 
-test('performance guards: static astrolabe backdrop and no per-keystroke innerText input listeners', () => {
+test('performance guards: static astrolabe+crown backdrop, zero document.body MutationObservers, zero loops', () => {
   const orrerySrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'orrery.ts'), 'utf8')
   const overlaySrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'overlay.ts'), 'utf8')
+  for (const [name, src] of [['orrery.ts', orrerySrc], ['overlay.ts', overlaySrc]] as const) {
+    assert.doesNotMatch(src, /\bcreateBudgetedLoop\b/, `${name} must not use createBudgetedLoop`)
+    assert.doesNotMatch(src, /\brequestAnimationFrame\b/, `${name} must not use requestAnimationFrame`)
+    assert.doesNotMatch(src, /observe\(\s*document\.body/, `${name} must not observe document.body`)
+    assert.doesNotMatch(src, /subtree\s*:\s*true/, `${name} must not use subtree:true MutationObservers`)
+    assert.doesNotMatch(src, /createElement\(['"]canvas['"]\)/, `${name} must not create a canvas`)
+    assert.doesNotMatch(src, /addEventListener\([^,]+,\s*['"]input['"]/, `${name} must not attach input listeners`)
+    assert.doesNotMatch(src, /addEventListener\([^,]+,\s*['"]scroll['"]/, `${name} must not attach scroll listeners`)
+    assert.doesNotMatch(src, /\.innerText\b/, `${name} must not read innerText`)
+    assert.doesNotMatch(src, /\.cloneNode\s*\(/, `${name} must not call cloneNode`)
+    assert.doesNotMatch(src, /blur\s*\(/, `${name} must not use filter: blur()`)
+    assert.doesNotMatch(src, /pagan-fx/, `${name} must not mount #pagan-fx`)
+  }
+  assert.match(orrerySrc, /contain:strict/)
+  assert.doesNotMatch(orrerySrc, /watchedDock|watchDock/)
+  assert.doesNotMatch(orrerySrc, /resizeObs[^;\n]*\.observe\(\s*dock\s*\)/)
+  assert.match(orrerySrc, /<svg viewBox=/)
+  assert.match(orrerySrc, /M53 26L4 20L11 28L53 32Z/, 'orrery.ts renders the caduceus crown inline')
+})
+
+test('Axis rook-move and Astrolabe SVG geometry: exact seat placement, crown handoff, and rook legs', async () => {
+  const { AXIS, JEWEL_Y, LANDING_CROWN, STAFF_CROWN } = await import('../src/logic')
+  const bundlePath = path.resolve(process.cwd(), 'desktop', 'plugin.js')
+  assert.ok(fs.existsSync(bundlePath), 'expected built desktop/plugin.js')
+  const code = fs.readFileSync(bundlePath, 'utf8')
+  const uri = (src: string) => `data:text/javascript;base64,${Buffer.from(src, 'utf8').toString('base64')}`
+  const sdk = uri(`
+    const atom = v => ({ get: () => v, subscribe: () => () => {} });
+    export const THEMES_AREA = 'themes', PALETTE_AREA = 'palette', APPEARANCE_AREAS = { extra: 'appearance.extra' };
+    export const requestTheme = () => true, haptic = () => {}, Badge = 'span', Button = 'button', Switch = 'input';
+    export const useTheme = () => ({ theme: { name: 'pagan' }, themeName: 'pagan', setTheme() {} });
+    export const host = { state: { busy: atom(false) } };
+  `)
+  const react = uri(`export const useSyncExternalStore = (_s, g) => g(); export const useState = v => [v, () => {}]; export const useEffect = () => {};`)
+  const jsx = uri(`export const jsx = (type, props) => ({ type, props }); export const jsxs = jsx; export const Fragment = 'F';`)
+  const { buildAstrolabeSvg, computeRookMove, GLIDE } = await import(
+    uri(
+      code
+        .replace(/from\s*["']@hermes\/plugin-sdk["']/g, `from "${sdk}"`)
+        .replace(/from\s*["']react\/jsx-runtime["']/g, `from "${jsx}"`)
+        .replace(/from\s*["']react["']/g, `from "${react}"`)
+    )
+  )
+
+  const spineCrown = { x: 368, y: 10, w: STAFF_CROWN.w, h: STAFF_CROWN.h }
+  const landingSeat = { x: 540, y: 220, w: LANDING_CROWN.w, h: LANDING_CROWN.h }
+
+  // New Chat (upright = false): slides horizontally along top first (still small), then descends to seat.
+  const toLanding = computeRookMove(spineCrown, landingSeat, false, AXIS.descend)
+  assert.equal(toLanding.along, AXIS.slide)
+  assert.equal(toLanding.total, AXIS.slide + AXIS.descend)
+  assert.equal(toLanding.frames.length, 3)
+  assert.equal(toLanding.frames[0]!.easing, GLIDE)
+  assert.equal(toLanding.frames[1]!.offset, AXIS.slide / (AXIS.slide + AXIS.descend))
+  assert.match(String(toLanding.frames[1]!.transform), /scale\(0\.5333\)/, 'stays staff-crown size during horizontal leg')
+  assert.equal(toLanding.frames[2]!.transform, 'none')
+
+  // Centered spine: skips horizontal leg cleanly (2 keyframes).
+  const centeredSpine = { x: 568, y: 10, w: STAFF_CROWN.w, h: STAFF_CROWN.h }
+  const centeredMove = computeRookMove(centeredSpine, landingSeat, false, AXIS.descend)
+  assert.equal(centeredMove.along, 0)
+  assert.equal(centeredMove.total, AXIS.descend)
+  assert.equal(centeredMove.frames.length, 2)
+
+  // First-Send (upright = true): climbs straight up first (scaling to 1), then slides horizontally to spine.
+  const toSpine = computeRookMove(landingSeat, spineCrown, true, AXIS.climb)
+  assert.equal(toSpine.along, AXIS.slide)
+  assert.equal(toSpine.total, AXIS.climb + AXIS.slide)
+  assert.equal(toSpine.frames.length, 3)
+  assert.equal(toSpine.frames[1]!.offset, AXIS.climb / (AXIS.climb + AXIS.slide))
+  assert.match(String(toSpine.frames[1]!.transform), /0px\) scale\(1\)/, 'reaches top at staff-crown scale before sliding')
+  assert.equal(toSpine.frames[2]!.transform, 'none')
+
+  // Astrolabe SVG: crown dead-center in landingSeat, horizon 30px below bar, hideCrown toggles opacity:0.
+  const cx = landingSeat.x + landingSeat.w / 2
+  const cy = landingSeat.y + landingSeat.h * JEWEL_Y
+  const horizon = 510
+  const svgShown = buildAstrolabeSvg(1200, 800, cx, cy, horizon, 'rgb(200, 164, 94)', 1, false)
+  assert.match(svgShown, new RegExp(`transform="translate\\(${landingSeat.x}\\.00 ${landingSeat.y}\\.00\\)"`))
+  assert.match(svgShown, /<g data-pagan-sky /)
+  assert.match(svgShown, /<g data-pagan-crown style="transform-origin:60px 13px"/)
+  assert.match(svgShown, /y1="510\.00"[^>]*y2="510\.00"/)
+
+  const svgHidden = buildAstrolabeSvg(1200, 800, cx, cy, horizon, 'rgb(200, 164, 94)', 1, true)
+  assert.match(svgHidden, /<g data-pagan-crown style="transform-origin:60px 13px;opacity:0"/)
+})
+
+test('screen transitions: Horizontal Close -> Open Aperture, microtask first-send observer, and pre-FLIP resting geometry invariant', () => {
+  const orrerySrc = fs.readFileSync(path.resolve(process.cwd(), 'src', 'orrery.ts'), 'utf8')
+  // Pre-FLIP resting geometry invariant: never read dock/bar rects while dock.getAnimations().length > 0,
+  // and always render resting landing geometry BEFORE any entrance/FLIP starts.
+  assert.match(orrerySrc, /dock\.getAnimations\(\)\.length > 0/)
+  assert.match(orrerySrc, /if \(this\.dockAnimating\(dock\)\) return this\.restingSeat/)
+  assert.match(orrerySrc, /this\.render\(\)\s+if \(fresh && this\.motionOn\(\)\)/)
+  // Axis easings & First-Send timings
+  assert.match(orrerySrc, /export const GLIDE = 'cubic-bezier\(\.65,0,\.35,1\)'/)
+  assert.match(orrerySrc, /export const SETTLE = 'cubic-bezier\(\.22,1,\.36,1\)'/)
+  assert.match(orrerySrc, /export const ACCEL = 'cubic-bezier\(\.55,0,1,\.45\)'/)
+  assert.match(orrerySrc, /\bAXIS\.riseAt\b/)
+  assert.match(orrerySrc, /\bAXIS\.climb\b/)
+  assert.match(orrerySrc, /\bAXIS\.fire\b/)
+  assert.match(orrerySrc, /\brookLegs\(/)
+  // Space-style Horizontal Close -> Open Aperture mounted in [data-tree-group] (fallback [data-chat-surface])
+  assert.match(orrerySrc, /const APERTURE_ID = 'pagan-aperture'/)
+  assert.match(orrerySrc, /const TREE_GROUP = '\[data-tree-group\]'/)
+  assert.match(orrerySrc, /const APERTURE_SWEEP_MS = 1100/)
+  assert.match(orrerySrc, /const APERTURE_OPEN_MS = 980/)
+  assert.match(orrerySrc, /target\.closest<HTMLElement>\(TREE_GROUP\) \?\? target/)
+  assert.match(orrerySrc, /this\.playAperture\(container, 'sweep'\)/)
+  assert.match(orrerySrc, /this\.playAperture\(this\.apertureContainer\(next\) \?\? next, 'open'\)/)
+  assert.match(orrerySrc, /el\.dataset\.phase = phase/)
+  assert.match(orrerySrc, /class="pg-ap-top"/)
+  assert.match(orrerySrc, /class="pg-ap-bottom"/)
+  assert.match(orrerySrc, /class="pg-ap-h"/)
+  assert.doesNotMatch(orrerySrc, /pg-ap-tl|pg-ap-tr|pg-ap-bl|pg-ap-br|pg-ap-v/)
+  assert.match(orrerySrc, /this\.apertureSweepAt = performance\.now\(\)/)
+  assert.match(orrerySrc, /this\.clearAperture\(\)/)
+  assert.doesNotMatch(orrerySrc, /playLandingEntrance|captureLeaving|playDoubleAperture/)
+  // Microtask single-element MutationObserver on surface ONLY for zero 1-frame bottom flash on First-Send
+  assert.match(orrerySrc, /obs\.observe\(surface, \{ attributes: true, attributeFilter: \['data-chat-landing'\] \}\)/)
+  assert.match(orrerySrc, /this\.clearSendObserver\(\)/)
+  assert.match(orrerySrc, /this\.sendFromLanding\(surface\)/)
+  // First-prompt send: lift typed words (-34px, 560ms, ACCEL), fade principle aside, Astrolabe exit, upward rook-move, dock FLIP, thread reveal
+  assert.match(orrerySrc, /translateY\(-34px\)/)
+  assert.match(orrerySrc, /const FADE_OUT_MS = 420/)
+  assert.match(orrerySrc, /scale\(1\.04\)/)
+  assert.match(orrerySrc, /flyRookCrown\(surface, fromSeat, spineTarget, true, AXIS\.climb, AXIS\.riseAt/)
+  assert.match(orrerySrc, /flipDock\(surface, fromBar, AXIS\.climb, AXIS\.riseAt\)/)
+  assert.match(orrerySrc, /delay: AXIS\.riseAt \+ AXIS\.climb - 150/)
+  assert.match(orrerySrc, /pseudoElement: '::after'/)
+  assert.match(orrerySrc, /pseudoElement: '::before'/)
+  // Zero 1-frame Spine of Light flash: stamp data-pagan-sending on intent, remove on arrival with spine fire, clean up in deactivate()
+  assert.match(orrerySrc, /surface\.setAttribute\('data-pagan-sending', ''\)/)
+  assert.match(orrerySrc, /surface\.removeAttribute\('data-pagan-sending'\)/)
+  assert.match(orrerySrc, /querySelectorAll\('\[data-pagan-sending\]'\)/)
+  // Clean reset in deactivate()
+  assert.match(orrerySrc, /this\.sendBar = null/)
+  assert.match(orrerySrc, /this\.sendSeat = null/)
+  assert.match(orrerySrc, /this\.clearTransients\(\)/)
+  // Performance guards remain strictly intact
+  assert.doesNotMatch(orrerySrc, /observe\(\s*document\.body/)
+  assert.doesNotMatch(orrerySrc, /subtree\s*:\s*true/)
   assert.doesNotMatch(orrerySrc, /\bcreateBudgetedLoop\b/)
   assert.doesNotMatch(orrerySrc, /\brequestAnimationFrame\b/)
-  assert.doesNotMatch(orrerySrc, /createElement\(['"]canvas['"]\)/)
-  assert.doesNotMatch(orrerySrc, /addEventListener\([^,]+,\s*['"]input['"]/)
+  assert.doesNotMatch(orrerySrc, /\.cloneNode\s*\(/)
   assert.doesNotMatch(orrerySrc, /\.innerText\b/)
-  assert.doesNotMatch(overlaySrc, /addEventListener\([^,]+,\s*['"]input['"]/)
-  assert.doesNotMatch(overlaySrc, /\.innerText\b/)
-  assert.match(orrerySrc, /<svg viewBox=/)
+  assert.doesNotMatch(orrerySrc, /addEventListener\([^,]+,\s*['"]input['"]/)
+  assert.doesNotMatch(orrerySrc, /filter\s*:\s*blur|blur\s*\(/)
 })

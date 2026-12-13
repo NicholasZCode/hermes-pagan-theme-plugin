@@ -29,6 +29,7 @@ export {
   staffShown,
   toneOfColor
 } from './logic'
+export { ACCEL, buildAstrolabeSvg, computeRookMove, GLIDE, SETTLE } from './orrery'
 export { isExplicitNewChatTarget } from './overlay'
 export { parseGeoResponse } from './daylight'
 export { migrateLegacyPrefs, sanitizePrefs } from './prefs'
@@ -39,24 +40,6 @@ function paletteCommands(): Array<{ id: string; area: string; data: PaletteContr
   const apply = () => requestTheme(THEME_NAME)
   const commands: PaletteContribution[] = [
     { id: 'pagan.apply', label: 'Pagan: Apply theme', keywords: ['pagan', 'theme', 'gold', 'black', 'mercury'], run: apply },
-    {
-      id: 'pagan.toggle-chats',
-      label: 'Pagan: Fold or unfold the Chats section',
-      keywords: ['pagan', 'chats', 'sidebar', 'collapse', 'expand', 'fold'],
-      run: () => updatePrefs({ chatsFolded: !getPrefs().chatsFolded })
-    },
-    {
-      id: 'pagan.toggle-staff',
-      label: 'Pagan: Toggle the staff',
-      keywords: ['pagan', 'staff', 'columns', 'layout'],
-      run: () => updatePrefs({ staff: !getPrefs().staff })
-    },
-    {
-      id: 'pagan.recentre-staff',
-      label: 'Pagan: Re-centre the staff',
-      keywords: ['pagan', 'staff', 'centre', 'center', 'reset'],
-      run: () => updatePrefs({ staffPos: 0.5, staff: true })
-    },
     {
       id: 'pagan.cycle-accent',
       label: 'Pagan: Switch accent (Sun, Gold, Silver)',
@@ -74,7 +57,7 @@ const plugin: HermesPlugin = {
   id: PLUGIN_ID,
   name: PLUGIN_LABEL,
   description:
-    'Mercury’s Pagan skin for Hermes Desktop: true black with antique gold or quicksilver, Garamond and Cinzel, the staff, the ouroboros presence, and Quicksilver motion.',
+    'Mercury’s Pagan skin for Hermes Desktop: true black with antique gold or quicksilver, Cormorant Garamond & Cinzel, and the New Chat Astrolabe.',
   register(ctx: PluginContext) {
     bindPrefsStorage(ctx.storage)
     bindDaylightStorage(ctx.storage)
@@ -106,11 +89,12 @@ const plugin: HermesPlugin = {
     })
     const offDaylight = subscribeDaylight(syncTheme)
     // Sunrise and sunset are checked every minute (and on return from sleep, the next tick catches up).
-    ctx.setInterval(() => {
+    const offSunTimer = ctx.setInterval(() => {
       locate()
       syncTheme()
     }, 60_000)
     ctx.onDispose(() => {
+      offSunTimer()
       offPrefs()
       offDaylight()
       disposeTheme?.()
