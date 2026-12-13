@@ -6,7 +6,7 @@ import type {
 } from '@hermes/plugin-sdk'
 import { LIGHT_VARS } from './light'
 import { MARBLE_URL } from './marble'
-import { accentsFor, PLUGIN_LABEL, THEME_NAME, type Tone, MUTED_DARK, MUTED_LIGHT } from './logic'
+import { accentsFor, PLUGIN_LABEL, THEME_NAME, type Tone, toneOfColor, MUTED_DARK, MUTED_LIGHT } from './logic'
 
 /*
  * Mercury Pagan v3 + Quicksilver (MERCURY/shell/theme/pagan.css) for Hermes Desktop.
@@ -49,6 +49,7 @@ export const ASH = '#0b0b0b'
 const ON_ACCENT = '#0a0906'
 
 export function buildColors(accent: string, mode: 'light' | 'dark' = 'dark'): DesktopThemeColors {
+  const silver = toneOfColor(accent) === 'silver'
   return {
     background: '#000000',
     foreground: '#ece9e2',
@@ -64,7 +65,7 @@ export function buildColors(accent: string, mode: 'light' | 'dark' = 'dark'): De
     secondaryForeground: '#ece9e2',
     accent: '#16161a',
     accentForeground: '#ece9e2',
-    border: '#1a1a1f',
+    border: silver ? '#2c323a' : '#362c18',
     input: '#2a2a31',
     ring: accent,
     midground: accent,
@@ -72,10 +73,10 @@ export function buildColors(accent: string, mode: 'light' | 'dark' = 'dark'): De
     composerRing: accent,
     destructive: '#e08b72',
     destructiveForeground: ON_ACCENT,
-    sidebarBackground: ASH,
-    sidebarBorder: '#1a1a1f',
-    userBubble: '#0e0e11',
-    userBubbleBorder: '#2a2a31'
+    sidebarBackground: '#101012',
+    sidebarBorder: silver ? '#505a64' : '#6b552c',
+    userBubble: silver ? '#181d23' : '#1f180b',
+    userBubbleBorder: accent
   }
 }
 

@@ -1,12 +1,16 @@
 # Pagan — Theme Plugin for Hermes Desktop
 
-![Pagan on Hermes Desktop: true black, antique gold, the staff dividing the conversation](media/pagan-reply.jpg)
+![Pagan for Hermes Desktop — true black, antique gold & quicksilver, Garamond, the staff, and the astrolabe](media/pagan-marketing-card.png)
 
-**Pagan** brings Mercury's Pagan skin (v3 + Quicksilver) to **Hermes Desktop**: true black, antique gold or quicksilver, Cormorant, EB Garamond and Cinzel, the staff and its crown, the ouroboros presence while Hermes works, and the Quicksilver motion. It restyles Desktop's own interface (Portal shell); Desktop's layout stays Desktop's.
+**Pagan** brings Mercury's Pagan skin (v3 + Quicksilver) to **Hermes Desktop**: true black (or paper & Carrara marble in Light mode), antique gold or quicksilver, Cormorant Garamond and Cinzel, the staff and its crown, the engraved astrolabe on new chats, the ouroboros presence while Hermes works, and the Quicksilver motion. It restyles Desktop's own interface (Portal shell); Desktop's layout stays Desktop's.
 
-| Working | Needs you | New chat (silver) |
+| Conversation (Dark Gold) | New chat — Astrolabe (Dark) | New chat — Marble (Light) |
 | --- | --- | --- |
-| ![The ouroboros presence on the staff](media/pagan-working.jpg) | ![The approval card straddling the staff, with the caduceus seal](media/pagan-approval.jpg) | ![☿ and a Hermetic principle above the centred composer](media/pagan-new-chat-silver.jpg) |
+| ![Pagan on Hermes Desktop: true black, antique gold, the staff dividing the conversation](media/pagan-reply.jpg) | ![The engraved astrolabe, crown, and Hermetic principle on a dark new chat](media/pagan-new-chat.jpg) | ![Paper, Carrara marble, and bronze astrolabe in Light mode](media/pagan-new-chat-light.jpg) |
+
+| Working | Needs you | New chat (Quicksilver) |
+| --- | --- | --- |
+| ![The ouroboros presence on the staff](media/pagan-working.jpg) | ![The approval card straddling the staff, with the caduceus seal](media/pagan-approval.jpg) | ![Quicksilver starlight astrolabe and Hermetic principle](media/pagan-new-chat-silver.jpg) |
 
 ## Highlights
 
@@ -15,7 +19,8 @@
 - **The conversation.** Your turns sit right with no bubble; his open under **HERMES** in spaced capitals, in Garamond, with gold lozenge bullets and a boxed capital on his first reply. Thinking reads in serif italics, steps sit on a hairline spine with a pulsing dot on the running one, and a finished turn's "Worked for …" becomes a pill.
 - **Approval.** The card breathes with the accent and carries the caduceus seal; Desktop's own choices (Reject · Always allow… · Run) in spaced capitals.
 - **Composer.** Send, Stop and Talk become the monad (a ring with a ball, or a square while he runs); the folder, model and effort chips carry △ ☉ ☽.
-- **The orrery ("As above, so below").** Every new chat is crowned: the caduceus crown that heads the staff stands above the principle, and once it has landed the orbits ripple out of its jewel, the stars come out and a horizon is drawn under the composer. While the chat sits empty, six classical planets circle the jewel, mirrored below the composer; the cursor tilts them and hovering one names its day and metal. Follows the Quicksilver motion setting.
+- **The astrolabe (static new-chat backdrop).** Every new chat is crowned: the caduceus crown that heads the staff stands above a Hermetic principle, framed by a subtle, drawn-once engraved astrolabe ring with degree ticks, cardinal hairlines, and a fading horizon line beneath the composer. Zero background animation frames and zero ongoing CPU while you type.
+- **Light mode with Carrara marble.** Follows Hermes Desktop's Light / Dark / System setting: crisp paper white and bronze/pewter ink on the stage, with pale Carrara marble behind the chat list, side panel, and tab header.
 - **A Hermetic principle on every new chat.** The crown and one of the seven Hermetic principles above the centred composer, a fresh one each new chat (as the Space theme does). Desktop prints its own greeting only on brand-new installs, so the plugin paints this one itself, hides Desktop's newcomer greeting, and steps aside when Desktop's check-in card is due. It is painted by CSS, so it can't be selected or read by screen readers.
 - **Chrome.** ☿ on the rail's badge, the current app framed, the chat list in spaced capitals with a ribbon bookmark that carries each chat's state (standing on the open chat, breathing while he works in a chat, flashing when one needs you), the open tab's title in the serif, ribbon scrollbars (the conversation's ends in a swallowtail).
 - **The staff.** A line divides the conversation, your turns left and his right, with the Emblem crown at its head and a ring at its foot. Drag it (15–70%), use the arrow keys on it, or click the crown to re-centre. It steps aside in panes narrower than 900px and on new chats.
