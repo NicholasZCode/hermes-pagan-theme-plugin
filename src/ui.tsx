@@ -34,7 +34,7 @@ function Row({ label, hint, children }: { label: string; hint: string; children:
   )
 }
 
-function Toggle({ k, label, hint }: { k: 'staff' | 'presence' | 'motion'; label: string; hint: string }) {
+function Toggle({ k, label, hint }: { k: 'motion'; label: string; hint: string }) {
   const prefs = usePaganPrefs()
   return (
     <Row hint={hint} label={label}>
@@ -182,15 +182,9 @@ export function PaganControls() {
       </Row>
       {prefs.tone === 'sun' ? <SunControls /> : null}
       <Toggle
-        hint="Your turns left of a line, his right. Drag it to move; click the crown to re-centre. Steps aside in panes under 900px."
-        k="staff"
-        label="The staff"
-      />
-      <Toggle hint="The ouroboros, a running clock and what he is doing, while he works." k="presence" label="Presence" />
-      <Toggle
-        hint="Send’s light, the seam on New chat, the reply’s landing. Off also follows your system’s reduced motion."
+        hint="Gentle New Chat Astrolabe fade-in and Send fade-out transitions. Off also follows your system’s reduced motion."
         k="motion"
-        label="Quicksilver motion"
+        label="Motion"
       />
     </div>
   )

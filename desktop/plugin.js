@@ -116,11 +116,6 @@ function sendPhases(ms) {
     gather: 1 - easeIn((ms - 520) / 700)
   };
 }
-var PROMPT_FOLD_LINES = 5;
-function promptFolds(fullHeight, lineHeight) {
-  if (!(lineHeight > 0) || !Number.isFinite(fullHeight)) return false;
-  return fullHeight > lineHeight * (PROMPT_FOLD_LINES + 0.5);
-}
 function rgbOf(value) {
   const v = (value ?? "").trim();
   const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(v);
@@ -376,27 +371,191 @@ function effectiveTone(now = /* @__PURE__ */ new Date()) {
 }
 
 // src/orrery.ts
+import { host as host2 } from "@hermes/plugin-sdk";
+
+// src/overlay.ts
 import { host } from "@hermes/plugin-sdk";
+
+// src/greeting.ts
+var HERMETIC = [
+  "Everything is mind; the Universe is mental.",
+  "As above, so below; as below, so above.",
+  "Nothing rests; everything moves; everything vibrates.",
+  "Everything is dual; everything has poles.",
+  "Everything flows, out and in; everything has its tides.",
+  "Every cause has its effect; every effect has its cause.",
+  "Gender is in everything."
+];
+var PRINCIPLE_VAR = "--pg-principle";
+function nextPrinciple(current, random = Math.random) {
+  const pool = HERMETIC.filter((text2) => text2 !== current);
+  return pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
+}
+function principleCssValue(text2) {
+  return `"${text2.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, " ")}"`;
+}
+
+// src/overlay.ts
+var EXPLICIT_NEW_CHAT_ARIA_RE = /^new (chat|session)( tab)?$/i;
+function isExplicitNewChatTarget(target) {
+  if (typeof Element === "undefined" || !(target instanceof Element)) return false;
+  if (target.closest(".portal-new-session-main, .new-session-option, .portal-session-tab button")) return true;
+  const button = target.closest('button, [role="menuitem"], [role="option"]');
+  const label = (button?.getAttribute("aria-label") || "").trim();
+  return EXPLICIT_NEW_CHAT_ARIA_RE.test(label);
+}
+var PaganOverlay = class {
+  ctx = null;
+  cleanups = [];
+  running = false;
+  principle = null;
+  storedId = null;
+  attach(ctx) {
+    this.ctx = ctx;
+  }
+  /** Follow the painted theme: run while Pagan is on screen, tear everything down otherwise. */
+  start() {
+    if (typeof document === "undefined" || !this.ctx) return () => {
+    };
+    const root = document.documentElement;
+    const sync = () => this.isActive() ? this.activate() : this.deactivate();
+    const observer = new MutationObserver(() => {
+      sync();
+      this.paintRoot();
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ["data-hermes-theme", "data-shell", "style"] });
+    const offPrefs = subscribePrefs(() => {
+      this.paintRoot();
+    });
+    sync();
+    return () => {
+      observer.disconnect();
+      offPrefs();
+      this.deactivate();
+    };
+  }
+  isActive() {
+    const root = document.documentElement;
+    return root.dataset.shell === "portal" && isPaganThemeName(root.dataset.hermesTheme);
+  }
+  activate() {
+    if (this.running || !this.ctx) return;
+    this.running = true;
+    const ctx = this.ctx;
+    this.storedId = host?.state?.focusedStoredSessionId?.get?.() ?? null;
+    if (!this.principle) this.principle = nextPrinciple();
+    this.paintRoot();
+    this.cleanups.push(
+      ctx.addEventListener(window, "click", (event) => {
+        if (isExplicitNewChatTarget(event.target)) this.rotatePrinciple();
+      }, true)
+    );
+    this.cleanups.push(
+      ctx.addEventListener(window, "keydown", (event) => {
+        if (!(event instanceof KeyboardEvent)) return;
+        if (event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
+        const key = event.key.toLowerCase();
+        if (key === "n" || key === "t") this.rotatePrinciple();
+      }, true)
+    );
+    this.cleanups.push(ctx.addEventListener(window, "hermes:new-session-shortcut", () => this.rotatePrinciple()));
+    if (host?.state?.focusedStoredSessionId?.subscribe) {
+      this.cleanups.push(
+        host.state.focusedStoredSessionId.subscribe((value) => {
+          const next = value ?? null;
+          if (this.storedId !== null && next === null) this.rotatePrinciple();
+          this.storedId = next;
+        })
+      );
+    }
+  }
+  deactivate() {
+    if (!this.running) return;
+    this.running = false;
+    for (const fn of this.cleanups.splice(0)) fn();
+    const root = document.documentElement;
+    root.removeAttribute("data-pagan-tone");
+    root.removeAttribute("data-pagan-mode");
+    root.removeAttribute("data-pagan-motion");
+    root.style.removeProperty(PRINCIPLE_VAR);
+  }
+  motionOn() {
+    if (!getPrefs().motion) return false;
+    return !(typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  }
+  /** Stamp root attributes & `--pg-principle` (guarded against unchanged writes). */
+  paintRoot() {
+    if (!this.running) return;
+    const root = document.documentElement;
+    const tone = toneOfColor(root.style.getPropertyValue("--theme-primary") || getComputedStyle(root).getPropertyValue("--theme-primary"));
+    if (root.dataset.paganTone !== tone) root.dataset.paganTone = tone;
+    const mode = root.style.getPropertyValue("--dt-muted").trim().toLowerCase() === MUTED_LIGHT ? "light" : "dark";
+    if (root.dataset.paganMode !== mode) root.dataset.paganMode = mode;
+    const motion = this.motionOn() ? "on" : "off";
+    if (root.dataset.paganMotion !== motion) root.dataset.paganMotion = motion;
+    const principle = this.principle ? principleCssValue(this.principle) : "";
+    if (principle && root.style.getPropertyValue(PRINCIPLE_VAR) !== principle) {
+      root.style.setProperty(PRINCIPLE_VAR, principle);
+    }
+  }
+  /** Rotate to a fresh Hermetic principle (never the one just shown). */
+  rotatePrinciple() {
+    if (!this.running) return;
+    this.principle = nextPrinciple(this.principle);
+    this.paintRoot();
+  }
+};
+var paganOverlay = new PaganOverlay();
+
+// src/orrery.ts
 var BACKDROP_ID = "pagan-orrery";
+var APERTURE_ID = "pagan-aperture";
+var TREE_GROUP = "[data-tree-group]";
 var SURFACE = "[data-chat-surface]";
 var LANDING = "[data-chat-surface][data-chat-landing='true']";
 var DOCK = "[data-slot='composer-dock']";
 var BAR = "[data-slot='composer-surface']";
 var INPUT = "[data-slot=composer-rich-input], textarea";
+var THREAD = "[data-slot='aui_thread-content']";
+var PLACEHOLDER = "[data-slot=portal-composer-placeholder]";
 var HIDDEN_PANE = "[data-pane-hidden]";
-var CROWN = "#pagan-fx .crown";
-var QUIET = "[data-slot='composer-dock'], #pagan-fx, #pagan-orrery";
-var FADE_IN_MS = 700;
-var FADE_OUT_MS = 450;
-function landingMayChange(records) {
-  return records.some((r) => {
-    const el = r.target instanceof Element ? r.target : r.target.parentElement;
-    return !el || !el.closest(QUIET);
-  });
+var GLIDE = "cubic-bezier(.65,0,.35,1)";
+var SETTLE = "cubic-bezier(.22,1,.36,1)";
+var ACCEL = "cubic-bezier(.55,0,1,.45)";
+var APERTURE_SWEEP_MS = 1100;
+var APERTURE_OPEN_MS = 980;
+var FADE_OUT_MS = 420;
+var SPINE_MIN_WIDTH = 960;
+var CROWN_SVG = `<svg viewBox="0 0 120 80" fill="none" stroke="currentColor" aria-hidden="true" style="display:block;width:100%;height:100%"><path fill="currentColor" stroke="none" d="M53 26L4 20L11 28L53 32ZM53 35L14 32L21 40L53 41ZM53 44L25 45L32 52L53 49Z"/><path fill="currentColor" stroke="none" d="M67 26L116 20L109 28L67 32ZM67 35L106 32L99 40L67 41ZM67 44L95 45L88 52L67 49Z"/><circle cx="60" cy="13" r="6" fill="currentColor" stroke="none"/><circle cx="60" cy="13" r="11.5" stroke-width="2.2"/><path d="M60 24.5V80" stroke-width="3.75" stroke-opacity="0.85"/></svg>`;
+function computeRookMove(from, to, upright, vertical) {
+  const k = from.w / Math.max(1, to.w);
+  const dx = from.x + from.w / 2 - (to.x + to.w / 2);
+  const along = rookLegs(dx);
+  const first = upright ? vertical : along;
+  const total = vertical + along;
+  const start = {
+    transformOrigin: "0 0",
+    transform: `translate(${(from.x - to.x).toFixed(2)}px, ${(from.y - to.y).toFixed(2)}px) scale(${k.toFixed(4)})`,
+    easing: GLIDE
+  };
+  const end = { transformOrigin: "0 0", transform: "none" };
+  const corner = upright ? {
+    transformOrigin: "0 0",
+    transform: `translate(${(from.x + from.w / 2 - to.w / 2 - to.x).toFixed(2)}px, 0px) scale(1)`,
+    offset: first / total,
+    easing: GLIDE
+  } : {
+    transformOrigin: "0 0",
+    transform: `translate(${(to.x + to.w / 2 - from.w / 2 - to.x).toFixed(2)}px, ${(from.y - to.y).toFixed(2)}px) scale(${k.toFixed(4)})`,
+    offset: first / total,
+    easing: GLIDE
+  };
+  const frames = along ? [start, corner, end] : [start, end];
+  return { frames, along, total };
 }
 var n = (v) => v.toFixed(2);
 var op = (v) => clamp01(v).toFixed(3);
-function buildAstrolabeSvg(W, H, cx, cy, horizon, acc, k) {
+function buildAstrolabeSvg(W, H, cx, cy, horizon, acc, k, hideCrown = false) {
   const R1 = Math.min(W, H) * 0.3;
   const R2 = R1 * 0.72;
   const R3 = R1 * 1.05;
@@ -415,53 +574,73 @@ function buildAstrolabeSvg(W, H, cx, cy, horizon, acc, k) {
     const y2 = cy + sin * rOut;
     const strokeOp = op((major ? 0.45 : 0.24) * k);
     const strokeW = major ? "1.1" : "0.8";
-    ticks.push(`<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke="${acc}" stroke-opacity="${strokeOp}" stroke-width="${strokeW}"/>`);
+    ticks.push(
+      `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke="${acc}" stroke-opacity="${strokeOp}" stroke-width="${strokeW}"/>`
+    );
   }
   const cardinals = [];
   const topY = Math.max(16, cy - R1 - 36);
   const botY = cy - 22;
   if (botY > topY) {
-    cardinals.push(`<line x1="${n(cx)}" y1="${n(topY)}" x2="${n(cx)}" y2="${n(botY)}" stroke="${acc}" stroke-opacity="${op(0.28 * k)}" stroke-width="0.9"/>`);
+    cardinals.push(
+      `<line x1="${n(cx)}" y1="${n(topY)}" x2="${n(cx)}" y2="${n(botY)}" stroke="${acc}" stroke-opacity="${op(0.28 * k)}" stroke-width="0.9"/>`
+    );
   }
   const hLeftStart = cx - R1 - 44;
   const hLeftEnd = cx - 52;
   if (hLeftEnd > hLeftStart) {
-    cardinals.push(`<line x1="${n(hLeftStart)}" y1="${n(cy)}" x2="${n(hLeftEnd)}" y2="${n(cy)}" stroke="${acc}" stroke-opacity="${op(0.2 * k)}" stroke-width="0.8"/>`);
+    cardinals.push(
+      `<line x1="${n(hLeftStart)}" y1="${n(cy)}" x2="${n(hLeftEnd)}" y2="${n(cy)}" stroke="${acc}" stroke-opacity="${op(0.2 * k)}" stroke-width="0.8"/>`
+    );
   }
   const hRightStart = cx + 52;
   const hRightEnd = cx + R1 + 44;
   if (hRightEnd > hRightStart) {
-    cardinals.push(`<line x1="${n(hRightStart)}" y1="${n(cy)}" x2="${n(hRightEnd)}" y2="${n(cy)}" stroke="${acc}" stroke-opacity="${op(0.2 * k)}" stroke-width="0.8"/>`);
+    cardinals.push(
+      `<line x1="${n(hRightStart)}" y1="${n(cy)}" x2="${n(hRightEnd)}" y2="${n(cy)}" stroke="${acc}" stroke-opacity="${op(0.2 * k)}" stroke-width="0.8"/>`
+    );
   }
   const hx1 = W * 0.12;
   const hx2 = W * 0.88;
-  return `<svg viewBox="0 0 ${n(W)} ${n(H)}" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:block;width:100%;height:100%"><defs><radialGradient id="pg-astrolabe-halo" gradientUnits="userSpaceOnUse" cx="${n(cx)}" cy="${n(cy)}" r="${n(haloR)}"><stop offset="0%" stop-color="${acc}" stop-opacity="${op(0.16 * k)}"/><stop offset="50%" stop-color="${acc}" stop-opacity="${op(0.045 * k)}"/><stop offset="100%" stop-color="${acc}" stop-opacity="0"/></radialGradient><linearGradient id="pg-astrolabe-fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fff" stop-opacity="0.55"/><stop offset="30%" stop-color="#fff" stop-opacity="1"/><stop offset="68%" stop-color="#fff" stop-opacity="0.75"/><stop offset="100%" stop-color="#fff" stop-opacity="0"/></linearGradient><mask id="pg-astrolabe-mask"><rect x="0" y="0" width="${n(W)}" height="${n(H)}" fill="url(#pg-astrolabe-fade)"/></mask><linearGradient id="pg-astrolabe-horizon" gradientUnits="userSpaceOnUse" x1="${n(hx1)}" y1="${n(horizon)}" x2="${n(hx2)}" y2="${n(horizon)}"><stop offset="0%" stop-color="${acc}" stop-opacity="0"/><stop offset="50%" stop-color="${acc}" stop-opacity="${op(0.45 * k)}"/><stop offset="100%" stop-color="${acc}" stop-opacity="0"/></linearGradient></defs><rect x="0" y="0" width="${n(W)}" height="${n(H)}" fill="url(#pg-astrolabe-halo)"/><g mask="url(#pg-astrolabe-mask)"><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R1)}" fill="none" stroke="${acc}" stroke-opacity="${op(0.28 * k)}" stroke-width="1"/><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R3)}" fill="none" stroke="${acc}" stroke-opacity="${op(0.16 * k)}" stroke-width="0.8" stroke-dasharray="2 6"/><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R2)}" fill="none" stroke="${acc}" stroke-opacity="${op(0.18 * k)}" stroke-width="0.8"/>` + ticks.join("") + cardinals.join("") + `</g><line x1="${n(hx1)}" y1="${n(horizon)}" x2="${n(hx2)}" y2="${n(horizon)}" stroke="url(#pg-astrolabe-horizon)" stroke-width="1"/></svg>`;
+  const crownTx = cx - LANDING_CROWN.w / 2;
+  const crownTy = cy - LANDING_CROWN.h * JEWEL_Y;
+  const crown = `<g transform="translate(${n(crownTx)} ${n(crownTy)})"><g data-pagan-crown style="transform-origin:60px 13px${hideCrown ? ";opacity:0" : ""}" fill="none" stroke="${acc}"><path fill="${acc}" stroke="none" d="M53 26L4 20L11 28L53 32ZM53 35L14 32L21 40L53 41ZM53 44L25 45L32 52L53 49Z"/><path fill="${acc}" stroke="none" d="M67 26L116 20L109 28L67 32ZM67 35L106 32L99 40L67 41ZM67 44L95 45L88 52L67 49Z"/><circle cx="60" cy="13" r="6" fill="${acc}" stroke="none"/><circle cx="60" cy="13" r="11.5" stroke-width="2.2"/><path d="M60 24.5V80" stroke-width="3.75" stroke-opacity="0.85"/></g></g>`;
+  return `<svg viewBox="0 0 ${n(W)} ${n(H)}" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:block;width:100%;height:100%"><defs><radialGradient id="pg-astrolabe-halo" gradientUnits="userSpaceOnUse" cx="${n(cx)}" cy="${n(cy)}" r="${n(haloR)}"><stop offset="0%" stop-color="${acc}" stop-opacity="${op(0.16 * k)}"/><stop offset="50%" stop-color="${acc}" stop-opacity="${op(0.045 * k)}"/><stop offset="100%" stop-color="${acc}" stop-opacity="0"/></radialGradient><linearGradient id="pg-astrolabe-fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#fff" stop-opacity="0.55"/><stop offset="30%" stop-color="#fff" stop-opacity="1"/><stop offset="68%" stop-color="#fff" stop-opacity="0.75"/><stop offset="100%" stop-color="#fff" stop-opacity="0"/></linearGradient><mask id="pg-astrolabe-mask"><rect x="0" y="0" width="${n(W)}" height="${n(H)}" fill="url(#pg-astrolabe-fade)"/></mask><linearGradient id="pg-astrolabe-horizon" gradientUnits="userSpaceOnUse" x1="${n(hx1)}" y1="${n(horizon)}" x2="${n(hx2)}" y2="${n(horizon)}"><stop offset="0%" stop-color="${acc}" stop-opacity="0"/><stop offset="50%" stop-color="${acc}" stop-opacity="${op(0.45 * k)}"/><stop offset="100%" stop-color="${acc}" stop-opacity="0"/></linearGradient></defs><g data-pagan-sky style="transform-origin:${n(cx)}px ${n(cy)}px"><rect x="0" y="0" width="${n(W)}" height="${n(H)}" fill="url(#pg-astrolabe-halo)"/><g mask="url(#pg-astrolabe-mask)"><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R1)}" fill="none" stroke="${acc}" stroke-opacity="${op(0.28 * k)}" stroke-width="1"/><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R3)}" fill="none" stroke="${acc}" stroke-opacity="${op(0.16 * k)}" stroke-width="0.8" stroke-dasharray="2 6"/><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R2)}" fill="none" stroke="${acc}" stroke-opacity="${op(0.18 * k)}" stroke-width="0.8"/>` + ticks.join("") + cardinals.join("") + `</g><line x1="${n(hx1)}" y1="${n(horizon)}" x2="${n(hx2)}" y2="${n(horizon)}" stroke="url(#pg-astrolabe-horizon)" stroke-width="1"/></g>` + crown + `</svg>`;
 }
 var PaganOrrery = class {
   ctx = null;
   running = false;
   cleanups = [];
-  choreo = null;
   surface = null;
   backdrop = null;
   resizeObs = null;
-  watchedDock = null;
   resizeTimer = null;
+  sendingGuardTimer = null;
+  sendObs = null;
+  sendObsTimer = null;
+  syncTimers = [];
+  transitionTimers = [];
   renderKey = "";
-  barClient = null;
+  /** Cached pre-FLIP resting geometry on the current landing (never overwritten during FLIP). */
+  restingSeat = null;
+  restingHorizon = null;
   sendAt = 0;
   intentAt = 0;
+  sendBar = null;
+  sendSeat = null;
+  sendPrinciple = "";
+  crownInFlight = false;
+  transients = /* @__PURE__ */ new Set();
   landingSeen = /* @__PURE__ */ new WeakMap();
+  apertureEl = null;
+  apertureTimer = null;
+  apertureSweepAt = 0;
   attach(ctx) {
     this.ctx = ctx;
   }
   /** True while the send fade-out plays on the backdrop. */
   sending() {
     return this.sendAt > 0 && performance.now() - this.sendAt < FADE_OUT_MS;
-  }
-  /** A send from the new-chat screen is the Axis's: the overlay's own send light stands aside. */
-  ownsSend() {
-    return this.sending() || this.intentAt > 0 && performance.now() - this.intentAt < 2500;
   }
   start() {
     if (typeof document === "undefined" || !this.ctx) return () => {
@@ -508,101 +687,543 @@ var PaganOrrery = class {
       this.cleanups.push(() => {
         obs.disconnect();
         this.resizeObs = null;
-        this.watchedDock = null;
       });
     }
-    const body = new MutationObserver((records) => {
-      if (landingMayChange(records)) this.sync();
-    });
-    body.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["data-chat-landing", "data-pane-hidden"]
-    });
-    this.cleanups.push(() => body.disconnect());
+    this.cleanups.push(ctx.addEventListener(window, "resize", () => this.scheduleRender()));
     this.cleanups.push(
-      ctx.addEventListener(window, "keydown", (event) => {
-        if (!(event instanceof KeyboardEvent) || event.key !== "Enter" || event.shiftKey || event.isComposing) return;
-        if (event.target instanceof Element && event.target.closest(LANDING)) {
-          this.intent(event.target.closest(INPUT));
-        }
-      }, true)
+      ctx.addEventListener(
+        window,
+        "keydown",
+        (event) => {
+          if (!(event instanceof KeyboardEvent)) return;
+          if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.target instanceof Element && event.target.closest(LANDING)) {
+            this.intent(event.target.closest(INPUT));
+            this.scheduleSync();
+            return;
+          }
+          if (!event.altKey && !event.shiftKey && (event.ctrlKey || event.metaKey)) {
+            const key = event.key.toLowerCase();
+            if (key === "n" || key === "t") {
+              this.triggerNewChatSweep();
+              this.scheduleSync();
+            }
+          }
+        },
+        true
+      )
     );
     this.cleanups.push(
-      ctx.addEventListener(window, "click", (event) => {
-        const send = event.target instanceof Element ? event.target.closest(`${LANDING} .portal-composer-send`) : null;
-        if (send) this.intent(send.closest(LANDING)?.querySelector(INPUT) ?? null);
-      }, true)
+      ctx.addEventListener(
+        window,
+        "click",
+        (event) => {
+          const send = event.target instanceof Element ? event.target.closest(`${LANDING} .portal-composer-send`) : null;
+          if (send) {
+            this.intent(send.closest(LANDING)?.querySelector(INPUT) ?? null);
+            this.scheduleSync();
+            return;
+          }
+          if (isExplicitNewChatTarget(event.target)) {
+            this.triggerNewChatSweep();
+            this.scheduleSync();
+          }
+        },
+        true
+      )
     );
-    if (host?.state?.busy?.subscribe) {
+    this.cleanups.push(
+      ctx.addEventListener(window, "hermes:new-session-shortcut", () => {
+        this.triggerNewChatSweep();
+        this.scheduleSync();
+      })
+    );
+    if (host2?.state?.focusedStoredSessionId?.subscribe) {
+      this.cleanups.push(host2.state.focusedStoredSessionId.subscribe(() => this.scheduleSync()));
+    }
+    if (host2?.state?.activeSessionId?.subscribe) {
+      this.cleanups.push(host2.state.activeSessionId.subscribe(() => this.scheduleSync()));
+    }
+    if (host2?.state?.focusedSessionId?.subscribe) {
+      this.cleanups.push(host2.state.focusedSessionId.subscribe(() => this.scheduleSync()));
+    }
+    if (host2?.state?.busy?.subscribe) {
       this.cleanups.push(
-        host.state.busy.subscribe((value) => {
+        host2.state.busy.subscribe((value) => {
           if (value && this.surface?.dataset.chatLanding === "true" && !this.intentAt) {
             this.intentAt = performance.now();
-            this.barClient = this.surface.querySelector(BAR)?.getBoundingClientRect() ?? null;
           }
+          this.scheduleSync();
         })
       );
     }
     this.sync();
+    this.scheduleSync();
   }
   deactivate() {
     if (!this.running) return;
     this.running = false;
+    this.intentAt = 0;
+    this.sendBar = null;
+    this.sendSeat = null;
+    this.sendPrinciple = "";
+    this.clearSendObserver();
+    this.clearSendingGuard();
+    for (const el of document.querySelectorAll("[data-pagan-sending]")) {
+      el.removeAttribute("data-pagan-sending");
+    }
+    this.clearTransients();
+    this.clearAperture();
+    this.apertureSweepAt = 0;
+    document.getElementById(APERTURE_ID)?.remove();
+    this.clearSyncTimers();
     this.resizeTimer?.();
     this.resizeTimer = null;
     for (const fn of this.cleanups.splice(0)) fn();
     this.unmount();
   }
-  /** Enter or Send on the landing: read the draft once, capture the bar box, and lift the words. */
+  clearSendObserver() {
+    this.sendObs?.disconnect();
+    this.sendObs = null;
+    this.sendObsTimer?.();
+    this.sendObsTimer = null;
+  }
+  clearSendingGuard() {
+    this.sendingGuardTimer?.();
+    this.sendingGuardTimer = null;
+  }
+  clearSyncTimers() {
+    for (const cancel of this.syncTimers.splice(0)) cancel();
+  }
+  clearTransients() {
+    for (const cancel of this.transitionTimers.splice(0)) cancel();
+    for (const el of this.transients) el.remove();
+    this.transients.clear();
+    this.crownInFlight = false;
+  }
+  clearAperture() {
+    this.apertureTimer?.();
+    this.apertureTimer = null;
+    this.apertureEl?.remove();
+    this.apertureEl = null;
+  }
+  later(ms, fn) {
+    if (!this.ctx) return;
+    let cancel = null;
+    cancel = this.ctx.setTimeout(() => {
+      if (cancel) {
+        const idx = this.transitionTimers.indexOf(cancel);
+        if (idx >= 0) this.transitionTimers.splice(idx, 1);
+      }
+      if (!this.running) return;
+      fn();
+    }, ms);
+    this.transitionTimers.push(cancel);
+  }
+  anim(el, frames, ms, opts = {}) {
+    if (!el || !this.motionOn() || typeof el.animate !== "function") return null;
+    return el.animate(frames, { duration: ms, easing: GLIDE, fill: "forwards", ...opts });
+  }
+  play(el, frames, ms, opts) {
+    try {
+      this.anim(el, frames, ms, opts);
+    } catch {
+    }
+  }
+  /** Brief one-shot checks after session/new-chat transitions so React's landing commit is caught cleanly. */
+  scheduleSync() {
+    if (!this.running || !this.ctx) return;
+    this.clearSyncTimers();
+    for (const delay of [16, 100]) {
+      const cancel = this.ctx.setTimeout(() => {
+        if (!this.running) return;
+        this.sync();
+      }, delay);
+      this.syncTimers.push(cancel);
+    }
+  }
+  dockAnimating(dock) {
+    return Boolean(dock && typeof dock.getAnimations === "function" && dock.getAnimations().length > 0);
+  }
+  /** Resting crown seat inside `dock::before` (surface-relative). Never reads while dock is FLIP-animating. */
+  measureSeat(surface) {
+    const dock = surface.querySelector(DOCK);
+    if (!dock) return null;
+    if (this.dockAnimating(dock)) return this.restingSeat;
+    const sr = surface.getBoundingClientRect();
+    const dr = dock.getBoundingClientRect();
+    if (dr.width <= 0) return null;
+    const room = getComputedStyle(dock, "::before");
+    if (room.content === "none" || room.display === "none") return null;
+    const dockCs = getComputedStyle(dock);
+    const padTop = parseFloat(dockCs.paddingTop) || 0;
+    const marginTop = parseFloat(room.marginTop) || 0;
+    const w = parseFloat(room.width) || LANDING_CROWN.w;
+    const h = parseFloat(room.height) || LANDING_CROWN.h;
+    return {
+      x: dr.left - sr.left + dr.width / 2 - w / 2,
+      y: dr.top - sr.top + padTop + marginTop,
+      w,
+      h
+    };
+  }
+  /** Resting horizon line 30px below the composer bar (surface-relative). Never reads while dock is FLIP-animating. */
+  measureHorizon(surface, H) {
+    const dock = surface.querySelector(DOCK);
+    if (dock && this.dockAnimating(dock) && this.restingHorizon !== null) {
+      return this.restingHorizon;
+    }
+    const sr = surface.getBoundingClientRect();
+    const bar = surface.querySelector(BAR);
+    const br = bar ? bar.getBoundingClientRect() : null;
+    return br && br.height > 0 ? br.bottom - sr.top + 30 : H * 0.62;
+  }
+  /** Visible spine crown box (64x42 at top of chat surface + 10px, centered at 33.33% of thread-content). */
+  spineCrownBox(surface) {
+    const sr = surface.getBoundingClientRect();
+    if (sr.width < SPINE_MIN_WIDTH) return null;
+    const thread = surface.querySelector(THREAD);
+    if (!thread) return null;
+    const tr = thread.getBoundingClientRect();
+    if (tr.width <= 0) return null;
+    const cs = getComputedStyle(thread);
+    const pl = parseFloat(cs.paddingLeft) || 16;
+    const pr = parseFloat(cs.paddingRight) || 16;
+    const pos = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--pg-pos")) || 0.3333;
+    const spineX = tr.left - sr.left + pl + Math.max(0, tr.width - pl - pr) * pos;
+    const topY = Math.max(10, tr.top - sr.top + 10);
+    return {
+      x: spineX - STAFF_CROWN.w / 2,
+      y: topY,
+      w: STAFF_CROWN.w,
+      h: STAFF_CROWN.h
+    };
+  }
+  /** Read the active Hermetic principle text from `--pg-principle` on `<html>`. */
+  readPrincipleText() {
+    const raw = document.documentElement.style.getPropertyValue("--pg-principle").trim();
+    if (!raw) return "As above, so below; as below, so above.";
+    return raw.replace(/^["']|["']$/g, "").replace(/\\"/g, '"').replace(/\\\\/g, "\\");
+  }
+  /** Enter or Send on the landing: read text once, capture resting seat & bar rect, lift words, fade principle. */
   intent(input) {
     const typed = input ? input.value ?? input.textContent ?? "" : "";
-    const text2 = typed.trim();
-    if (!text2) return;
+    const trimmed = typed.trim();
+    if (!trimmed) return;
     this.intentAt = performance.now();
-    const landing = input?.closest(LANDING) ?? this.surface;
-    this.barClient = landing?.querySelector(BAR)?.getBoundingClientRect() ?? null;
-    if (input && this.motionOn()) this.choreo?.lift(input, text2);
+    if (!this.motionOn()) return;
+    const surface = this.surface ?? input?.closest(LANDING) ?? null;
+    if (!surface || !surface.isConnected) return;
+    surface.setAttribute("data-pagan-sending", "");
+    this.clearSendingGuard();
+    if (this.ctx) {
+      this.sendingGuardTimer = this.ctx.setTimeout(() => {
+        this.sendingGuardTimer = null;
+        surface.removeAttribute("data-pagan-sending");
+      }, 3e3);
+    }
+    const bar = surface.querySelector(BAR);
+    const br = bar ? bar.getBoundingClientRect() : null;
+    this.sendBar = br && br.height > 0 ? br : null;
+    this.sendSeat = this.restingSeat ?? this.measureSeat(surface);
+    this.sendPrinciple = this.readPrincipleText();
+    this.clearSendObserver();
+    if (typeof MutationObserver !== "undefined") {
+      const obs = new MutationObserver(() => {
+        if (!this.running || !surface.isConnected) {
+          this.clearSendObserver();
+          return;
+        }
+        if (surface.dataset.chatLanding !== "true" && !this.sending()) {
+          this.clearSendObserver();
+          this.landingSeen.set(surface, false);
+          this.sendAt = performance.now();
+          this.intentAt = 0;
+          this.sendFromLanding(surface);
+        }
+      });
+      obs.observe(surface, { attributes: true, attributeFilter: ["data-chat-landing"] });
+      this.sendObs = obs;
+      if (this.ctx) {
+        this.sendObsTimer = this.ctx.setTimeout(() => {
+          this.clearSendObserver();
+        }, 2500);
+      }
+    }
+    const dock = surface.querySelector(DOCK);
+    if (dock) {
+      this.play(
+        dock,
+        [
+          { opacity: 1, transform: "none" },
+          { opacity: 0, transform: "translateY(-10px)" }
+        ],
+        360,
+        { easing: ACCEL, fill: "forwards", pseudoElement: "::after" }
+      );
+    }
+    if (!input) return;
+    const sr = surface.getBoundingClientRect();
+    const ir = input.getBoundingClientRect();
+    if (ir.width <= 0 || ir.height <= 0) return;
+    const el = document.createElement("div");
+    const cs = getComputedStyle(input);
+    el.setAttribute("aria-hidden", "true");
+    el.textContent = trimmed;
+    el.style.position = "absolute";
+    el.style.pointerEvents = "none";
+    el.style.zIndex = "40";
+    el.style.whiteSpace = "pre-wrap";
+    el.style.overflow = "hidden";
+    el.style.boxSizing = "border-box";
+    el.style.left = `${(ir.left - sr.left).toFixed(1)}px`;
+    el.style.top = `${(ir.top - sr.top + (parseFloat(cs.paddingTop) || 0)).toFixed(1)}px`;
+    el.style.width = `${ir.width.toFixed(1)}px`;
+    el.style.maxHeight = `${Math.max(ir.height, 24).toFixed(1)}px`;
+    el.style.fontFamily = cs.fontFamily;
+    el.style.fontSize = cs.fontSize;
+    el.style.fontWeight = cs.fontWeight;
+    el.style.lineHeight = cs.lineHeight;
+    el.style.letterSpacing = cs.letterSpacing;
+    el.style.color = cs.color;
+    el.style.paddingLeft = cs.paddingLeft;
+    el.style.paddingRight = cs.paddingRight;
+    surface.appendChild(el);
+    this.transients.add(el);
+    this.anim(
+      el,
+      [
+        { opacity: 1, transform: "none" },
+        { opacity: 0, transform: "translateY(-34px)" }
+      ],
+      560,
+      { easing: ACCEL, fill: "forwards" }
+    );
+    this.later(600, () => {
+      el.remove();
+      this.transients.delete(el);
+    });
+    this.play(surface.querySelector(PLACEHOLDER), [{ opacity: 0 }, { opacity: 1 }], 400, {
+      delay: 650,
+      fill: "backwards"
+    });
+  }
+  /** Slide the composer dock from `from` (client rect) to where Desktop just laid it out, cleanly matching widths. */
+  flipDock(surface, from, ms, delay) {
+    const dock = surface.querySelector(DOCK);
+    const bar = surface.querySelector(BAR);
+    if (!dock || !bar || !from || !this.motionOn() || typeof dock.animate !== "function") return;
+    const w1 = dock.getBoundingClientRect().width;
+    const w0 = from.width + (w1 - bar.getBoundingClientRect().width);
+    const inline = dock.style.width;
+    dock.style.width = `${w0}px`;
+    const m = bar.getBoundingClientRect();
+    dock.style.width = inline;
+    const dx = from.left - m.left;
+    const dy = from.top - m.top;
+    if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && Math.abs(w0 - w1) <= 1) return;
+    this.anim(
+      dock,
+      [
+        { transform: `translate(${dx}px, ${dy}px)`, width: `${w0}px` },
+        { transform: "translate(0, 0)", width: `${w1}px` }
+      ],
+      ms,
+      { delay, easing: GLIDE, fill: "backwards" }
+    );
+  }
+  /** Expanding ring at the crown's jewel on arrival. */
+  pingJewel(surface, x, y, acc) {
+    if (!this.running || !this.motionOn() || !surface.isConnected) return;
+    const ping = document.createElement("div");
+    ping.setAttribute("aria-hidden", "true");
+    ping.style.cssText = `position:absolute;left:${n(x - 5)}px;top:${n(y - 5)}px;width:10px;height:10px;border-radius:50%;border:1.5px solid ${acc};pointer-events:none;z-index:41;box-sizing:border-box`;
+    surface.appendChild(ping);
+    this.transients.add(ping);
+    this.anim(
+      ping,
+      [
+        { transform: "scale(1)", opacity: 1 },
+        { transform: "scale(5)", opacity: 0 }
+      ],
+      900,
+      { easing: "ease-out", fill: "forwards" }
+    );
+    this.later(950, () => {
+      ping.remove();
+      this.transients.delete(ping);
+    });
+  }
+  /** Spawn a transient flying caduceus crown positioned at `to`, animated via rook-move from `from`. */
+  flyRookCrown(surface, from, to, upright, vertical, delay, acc, onArrive) {
+    const { frames, along, total } = computeRookMove(from, to, upright, vertical);
+    const flyer = document.createElement("div");
+    flyer.setAttribute("aria-hidden", "true");
+    flyer.style.cssText = `position:absolute;left:${n(to.x)}px;top:${n(to.y)}px;width:${n(to.w)}px;height:${n(to.h)}px;pointer-events:none;z-index:40;color:${acc};will-change:transform`;
+    flyer.innerHTML = CROWN_SVG;
+    surface.appendChild(flyer);
+    this.transients.add(flyer);
+    this.crownInFlight = true;
+    this.anim(flyer, frames, total, { delay, easing: "linear", fill: "backwards" });
+    this.later(delay + total, () => {
+      flyer.remove();
+      this.transients.delete(flyer);
+      this.crownInFlight = false;
+      onArrive();
+    });
+    return { along, total };
+  }
+  setStaticCrownVisible(visible) {
+    const crown = this.backdrop?.querySelector("[data-pagan-crown]");
+    if (crown) crown.style.opacity = visible ? "" : "0";
   }
   scheduleRender() {
     if (!this.running || !this.ctx) return;
     this.resizeTimer?.();
     this.resizeTimer = this.ctx.setTimeout(() => {
       this.resizeTimer = null;
+      if (!this.running) return;
       this.render();
     }, 32);
   }
   pickLanding() {
     const visible = [...document.querySelectorAll(LANDING)].filter((el) => {
       const r = el.getBoundingClientRect();
-      return !el.closest(HIDDEN_PANE) && !el.closest("#pagan-fx") && r.width > 0 && r.height > 0;
+      return !el.closest(HIDDEN_PANE) && r.width > 0 && r.height > 0;
     });
     return visible.find((el) => el.dataset.sessionAnchor === "workspace") ?? visible[0] ?? null;
+  }
+  /** Axis first-send transition when landing gives way to conversation. */
+  sendFromLanding(surface) {
+    this.clearSendingGuard();
+    const fromBar = this.sendBar;
+    const fromSeat = this.sendSeat ?? this.restingSeat;
+    const principleText = this.sendPrinciple;
+    this.sendBar = null;
+    this.sendSeat = null;
+    this.sendPrinciple = "";
+    const { acc } = this.readAccent();
+    this.setStaticCrownVisible(false);
+    const sky = this.backdrop?.querySelector("[data-pagan-sky]") ?? this.backdrop;
+    this.anim(
+      sky,
+      [
+        { opacity: 1, transform: "scale(1)" },
+        { opacity: 0, transform: "scale(1.04)" }
+      ],
+      FADE_OUT_MS,
+      { easing: ACCEL, fill: "forwards" }
+    );
+    if (fromSeat && principleText) {
+      const width = Math.min(620, Math.max(fromSeat.w, (fromBar?.width ?? 600) + 10));
+      const p = document.createElement("div");
+      p.setAttribute("aria-hidden", "true");
+      p.textContent = principleText;
+      p.style.cssText = `position:absolute;left:${n(fromSeat.x + fromSeat.w / 2 - width / 2)}px;top:${n(fromSeat.y + fromSeat.h + 12)}px;width:${n(width)}px;padding:0 24px;box-sizing:border-box;text-align:center;pointer-events:none;z-index:39;font:italic 400 31px/1.25 var(--pg-serif);letter-spacing:0.005em;color:currentColor`;
+      surface.appendChild(p);
+      this.transients.add(p);
+      this.anim(
+        p,
+        [
+          { opacity: 0.9, transform: "none" },
+          { opacity: 0, transform: "translateY(-10px)" }
+        ],
+        360,
+        { easing: ACCEL, fill: "forwards" }
+      );
+      this.later(400, () => {
+        p.remove();
+        this.transients.delete(p);
+      });
+    }
+    this.flipDock(surface, fromBar, AXIS.climb, AXIS.riseAt);
+    const thread = surface.querySelector(THREAD);
+    this.play(thread, [{ opacity: 0 }, { opacity: 1 }], 450, {
+      delay: AXIS.riseAt + AXIS.climb - 150,
+      easing: "ease-out",
+      fill: "backwards"
+    });
+    const spineTarget = this.spineCrownBox(surface);
+    if (fromSeat && spineTarget && thread) {
+      this.flyRookCrown(surface, fromSeat, spineTarget, true, AXIS.climb, AXIS.riseAt, acc, () => {
+        surface.removeAttribute("data-pagan-sending");
+        this.play(
+          thread,
+          [
+            { transformOrigin: "top", transform: "scaleY(0)" },
+            { transformOrigin: "top", transform: "scaleY(1)" }
+          ],
+          AXIS.fire,
+          { easing: SETTLE, fill: "backwards", pseudoElement: "::before" }
+        );
+        this.pingJewel(surface, spineTarget.x + spineTarget.w / 2, spineTarget.y + spineTarget.h * JEWEL_Y, acc);
+      });
+    } else {
+      surface.removeAttribute("data-pagan-sending");
+    }
+    this.later(FADE_OUT_MS + 20, () => {
+      this.unmount();
+      this.sync();
+    });
+  }
+  pickVisibleSurface() {
+    const visible = [...document.querySelectorAll(SURFACE)].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return !el.closest(HIDDEN_PANE) && r.width > 0 && r.height > 0;
+    });
+    return visible.find((el) => el.dataset.sessionAnchor === "workspace") ?? visible[0] ?? null;
+  }
+  apertureContainer(surface) {
+    const target = surface ?? this.pickVisibleSurface();
+    if (!target) return null;
+    return target.closest(TREE_GROUP) ?? target;
+  }
+  triggerNewChatSweep() {
+    if (!this.running || !this.motionOn()) return;
+    const container = this.apertureContainer();
+    if (!container) return;
+    this.apertureSweepAt = performance.now();
+    this.playAperture(container, "sweep");
+  }
+  /** Space-style horizontal Close -> Open (or Open-only) Aperture mounted in [data-tree-group] (fallback [data-chat-surface]). */
+  playAperture(container, phase) {
+    if (!this.running || !this.motionOn() || !container.isConnected) return;
+    this.clearAperture();
+    container.querySelector(`#${APERTURE_ID}`)?.remove();
+    const el = document.createElement("div");
+    el.id = APERTURE_ID;
+    el.dataset.phase = phase;
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML = '<div class="pg-ap-top"></div><div class="pg-ap-bottom"></div><div class="pg-ap-h"></div>';
+    container.appendChild(el);
+    this.apertureEl = el;
+    const ms = phase === "sweep" ? APERTURE_SWEEP_MS : APERTURE_OPEN_MS;
+    if (this.ctx) {
+      this.apertureTimer = this.ctx.setTimeout(() => {
+        this.apertureTimer = null;
+        if (this.apertureEl === el) this.apertureEl = null;
+        el.remove();
+      }, ms);
+    }
   }
   sync() {
     if (!this.running) return;
     if (this.surface && this.surface.isConnected && this.surface.dataset.chatLanding !== "true" && !this.sending()) {
+      const surface = this.surface;
       const sent = this.intentAt > 0 && performance.now() - this.intentAt < 2500;
-      this.landingSeen.set(this.surface, false);
+      this.clearSendObserver();
+      this.landingSeen.set(surface, false);
       if (sent && this.motionOn()) {
         this.sendAt = performance.now();
         this.intentAt = 0;
-        this.choreo?.send(this.surface, this.barClient);
-        if (this.backdrop && typeof this.backdrop.animate === "function") {
-          this.backdrop.animate([{ opacity: 1 }, { opacity: 0 }], {
-            duration: FADE_OUT_MS,
-            easing: "cubic-bezier(0.55, 0, 1, 0.45)",
-            fill: "forwards"
-          });
-        }
-        this.ctx?.setTimeout(() => {
-          this.unmount();
-          this.sync();
-        }, FADE_OUT_MS + 20);
+        this.sendFromLanding(surface);
         return;
       }
       this.intentAt = 0;
+      this.sendBar = null;
+      this.sendSeat = null;
+      this.sendPrinciple = "";
+      this.clearSendingGuard();
+      surface.removeAttribute("data-pagan-sending");
     }
     if (this.sending()) return;
     for (const el of document.querySelectorAll(SURFACE)) {
@@ -617,18 +1238,15 @@ var PaganOrrery = class {
     this.landingSeen.set(next, true);
     this.mount(next);
     if (fresh) {
-      const wait = this.choreo?.landing(next) ?? 0;
-      this.render();
-      if (this.motionOn() && this.backdrop && typeof this.backdrop.animate === "function") {
-        this.backdrop.animate([{ opacity: 0 }, { opacity: 1 }], {
-          duration: FADE_IN_MS,
-          delay: wait,
-          easing: "cubic-bezier(0.22, 1, 0.36, 1)",
-          fill: "backwards"
-        });
+      this.restingSeat = null;
+      this.restingHorizon = null;
+    }
+    this.render();
+    if (fresh && this.motionOn()) {
+      const sweeping = this.apertureSweepAt > 0 && performance.now() - this.apertureSweepAt < APERTURE_SWEEP_MS;
+      if (!sweeping) {
+        this.playAperture(this.apertureContainer(next) ?? next, "open");
       }
-    } else {
-      this.render();
     }
   }
   mount(surface) {
@@ -637,36 +1255,28 @@ var PaganOrrery = class {
     const el = document.createElement("div");
     el.id = BACKDROP_ID;
     el.setAttribute("aria-hidden", "true");
-    el.style.cssText = "position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden";
+    el.style.cssText = "position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden;contain:strict";
     surface.prepend(el);
     this.surface = surface;
     this.backdrop = el;
     this.renderKey = "";
+    this.restingSeat = null;
+    this.restingHorizon = null;
     this.resizeObs?.observe(surface);
-    this.watchDock();
-  }
-  watchDock() {
-    if (!this.resizeObs || !this.surface) return;
-    const dock = this.surface.querySelector(DOCK);
-    if (dock === this.watchedDock) return;
-    if (this.watchedDock) this.resizeObs.unobserve(this.watchedDock);
-    if (dock) this.resizeObs.observe(dock);
-    this.watchedDock = dock;
   }
   unmount() {
     this.resizeTimer?.();
     this.resizeTimer = null;
-    if (this.resizeObs) {
-      if (this.surface) this.resizeObs.unobserve(this.surface);
-      if (this.watchedDock) this.resizeObs.unobserve(this.watchedDock);
-      this.watchedDock = null;
+    if (this.resizeObs && this.surface) {
+      this.resizeObs.unobserve(this.surface);
     }
     this.backdrop?.remove();
     this.backdrop = null;
     this.surface = null;
-    this.barClient = null;
     this.sendAt = 0;
     this.renderKey = "";
+    this.restingSeat = null;
+    this.restingHorizon = null;
   }
   readAccent() {
     const root = document.documentElement;
@@ -683,1080 +1293,35 @@ var PaganOrrery = class {
   }
   render() {
     if (!this.running || !this.surface || !this.backdrop || !this.backdrop.isConnected) return;
-    this.watchDock();
     const sr = this.surface.getBoundingClientRect();
     const W = Math.round(sr.width);
     const H = Math.round(sr.height);
     if (W < 1 || H < 1) return;
-    let cx = W / 2;
-    let cy = H * 0.36;
-    const crown = document.querySelector(CROWN);
-    const crownRect = crown && !crown.hidden ? crown.getBoundingClientRect() : null;
-    if (crownRect && crownRect.width >= 1) {
-      cx = crownRect.left - sr.left + crownRect.width / 2;
-      cy = crownRect.top - sr.top + crownRect.height * JEWEL_Y;
-    } else {
-      const dock = this.surface.querySelector(DOCK);
-      if (dock) {
-        const dr = dock.getBoundingClientRect();
-        if (dr.width > 0) {
-          cx = dr.left - sr.left + dr.width / 2;
-          cy = dr.top - sr.top + 14;
-        }
-      }
+    const dock = this.surface.querySelector(DOCK);
+    const animating = this.dockAnimating(dock);
+    if (animating && !this.restingSeat) {
+      const firstAnim = dock?.getAnimations?.()[0];
+      firstAnim?.finished?.then(() => {
+        if (this.running) this.render();
+      }).catch(() => {
+      });
+      return;
     }
-    const bar = this.surface.querySelector(BAR);
-    const barRect = bar ? bar.getBoundingClientRect() : null;
-    const horizon = barRect && barRect.height > 0 ? barRect.bottom - sr.top + 30 : H * 0.62;
+    const seat = animating ? this.restingSeat : this.measureSeat(this.surface);
+    if (!animating) this.restingSeat = seat;
+    const cx = seat ? seat.x + seat.w / 2 : W / 2;
+    const cy = seat ? seat.y + seat.h * JEWEL_Y : H * 0.5;
+    const horizon = this.measureHorizon(this.surface, H);
+    if (!animating) this.restingHorizon = horizon;
     const { acc, paper } = this.readAccent();
     const k = paper ? 1.25 : 1;
     const key = `${W}x${H}|${Math.round(cx)},${Math.round(cy)}|${Math.round(horizon)}|${acc}|${paper ? 1 : 0}`;
     if (key === this.renderKey) return;
     this.renderKey = key;
-    this.backdrop.innerHTML = buildAstrolabeSvg(W, H, cx, cy, horizon, acc, k);
+    this.backdrop.innerHTML = buildAstrolabeSvg(W, H, cx, cy, horizon, acc, k, this.crownInFlight);
   }
 };
 var paganOrrery = new PaganOrrery();
-
-// src/overlay.ts
-import { createBudgetedLoop, host as host2 } from "@hermes/plugin-sdk";
-
-// src/greeting.ts
-var HERMETIC = [
-  "Everything is mind; the Universe is mental.",
-  "As above, so below; as below, so above.",
-  "Nothing rests; everything moves; everything vibrates.",
-  "Everything is dual; everything has poles.",
-  "Everything flows, out and in; everything has its tides.",
-  "Every cause has its effect; every effect has its cause.",
-  "Gender is in everything."
-];
-var PRINCIPLE_VAR = "--pg-principle";
-function nextPrinciple(current, random = Math.random) {
-  const pool = HERMETIC.filter((text2) => text2 !== current);
-  return pool[Math.min(pool.length - 1, Math.floor(random() * pool.length))];
-}
-function principleCssValue(text2) {
-  return `"${text2.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, " ")}"`;
-}
-
-// src/overlay.ts
-function show(el, visible) {
-  if (el && el.hidden === visible) el.hidden = !visible;
-}
-function setAttr(el, name, on) {
-  if (el && el.hasAttribute(name) !== on) el.toggleAttribute(name, on);
-}
-function setStyle(el, prop, val) {
-  if (el && el.style[prop] !== val) el.style[prop] = val;
-}
-function setVar(el, name, val) {
-  if (el && el.style.getPropertyValue(name) !== val) el.style.setProperty(name, val);
-}
-var FX_ID = "pagan-fx";
-var SURFACE2 = "[data-chat-surface]";
-var HIDDEN_PANE2 = "[data-pane-hidden]";
-var RUNNING_ROW = "[data-tool-row]:has([data-slot=tool-glyph] [role=status])";
-var EXPLICIT_NEW_CHAT_ARIA_RE = /^new (chat|session)( tab)?$/i;
-var EASE = "cubic-bezier(.32,.72,0,1)";
-var GLIDE = "cubic-bezier(.65,0,.35,1)";
-var SETTLE = "cubic-bezier(.22,1,.36,1)";
-var ACCEL = "cubic-bezier(.55,0,1,.45)";
-var VIEWPORT = "[data-slot=aui_thread-viewport]";
-var DOCK2 = "[data-slot=composer-dock]";
-var BAR2 = "[data-slot=composer-surface]";
-var PROMPT_ROOT = "[data-slot=aui_user-message-root]";
-var PROMPT_TEXT = `${PROMPT_ROOT} [data-slot=aui_user-message-text]`;
-var LOOSE_CHATS = ".portal-agent-projects + .portal-session-list";
-var CROWN_SVG = `<svg viewBox="0 0 120 80" fill="none" stroke="currentColor" aria-hidden="true"><path fill="currentColor" stroke="none" d="M53 26L4 20L11 28L53 32ZM53 35L14 32L21 40L53 41ZM53 44L25 45L32 52L53 49Z"/><path fill="currentColor" stroke="none" d="M67 26L116 20L109 28L67 32ZM67 35L106 32L99 40L67 41ZM67 44L95 45L88 52L67 49Z"/><circle cx="60" cy="13" r="6" fill="currentColor" stroke="none"/><circle cx="60" cy="13" r="11.5" stroke-width="2.2"/><path d="M60 24.5V82" stroke-width="3.75" stroke-opacity=".85"/></svg>`;
-var OURO_SVG = `<svg class="spin" viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="pagan-qs" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#f4f7f9"/><stop offset=".5" stop-color="#8e9aa4"/><stop offset="1" stop-color="#e6ecf0"/></linearGradient></defs><circle cx="20" cy="20" r="14" fill="none" stroke="url(#pagan-qs)" stroke-width="2.4" stroke-linecap="round" stroke-dasharray="78 10"/><circle cx="30.6" cy="10.8" r="2.7" fill="currentColor"/></svg><svg class="scales" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="9.5" fill="none" stroke="currentColor" stroke-width=".8" stroke-dasharray="1.5 3" opacity=".55"/></svg>`;
-function isExplicitNewChatTarget(target) {
-  if (typeof Element === "undefined" || !(target instanceof Element)) return false;
-  if (target.closest(".portal-new-session-main, .new-session-option, .portal-session-tab button")) return true;
-  const button = target.closest('button, [role="menuitem"], [role="option"]');
-  const label = (button?.getAttribute("aria-label") || "").trim();
-  return EXPLICIT_NEW_CHAT_ARIA_RE.test(label);
-}
-var PaganOverlay = class {
-  ctx = null;
-  cleanups = [];
-  loop = null;
-  running = false;
-  hostEl = null;
-  zone = null;
-  fx = null;
-  parts = {};
-  origin = null;
-  dirtyFrames = 0;
-  watchedContent = null;
-  busy = false;
-  busyAt = 0;
-  line = "";
-  lastDraft = "";
-  dragging = false;
-  pos = 0.5;
-  principle = null;
-  storedId = null;
-  /** The staff and the presence wait for the Axis send to hand over (performance.now() times). */
-  holds = { staff: 0, presence: 0 };
-  /** The chat just left by New chat: where its crown and command bar were. */
-  leaving = null;
-  /** The crown's seat on the landing, read while nothing is moving the dock. */
-  seat = null;
-  presenceGhost = null;
-  /** His reply text showed while he worked (so it is already read, and doesn't rise again). */
-  streamed = false;
-  /** Prompts that run past the fold, and the ones you've opened (by Desktop's message id). */
-  folds = /* @__PURE__ */ new WeakMap();
-  foldWatch = null;
-  openPrompts = /* @__PURE__ */ new Set();
-  /** The presence clock's one text node, edited in place. Setting textContent swaps in a new node
-   *  every tick, and an inserted node makes the browser re-check every :has() rule up the page
-   *  (Desktop's and the theme's): ~1,000 elements restyled 30 times a second while he worked. */
-  clockText = null;
-  /** Permanent <span> and Text node inside .act so say() updates text in place without childList churn. */
-  actSpan = null;
-  actText = null;
-  /** The command bar the staff ends at: its height changing (a longer draft) moves the staff's foot. */
-  barWatch = null;
-  watchedBar = null;
-  attach(ctx) {
-    this.ctx = ctx;
-  }
-  /** Follow the painted theme: run while Pagan is on screen, tear everything down otherwise. */
-  start() {
-    if (typeof document === "undefined" || !this.ctx) return () => {
-    };
-    const ctx = this.ctx;
-    const root = document.documentElement;
-    const sync = () => this.isActive() ? this.activate() : this.deactivate();
-    const observer = new MutationObserver(() => {
-      sync();
-      this.paintRoot();
-    });
-    observer.observe(root, { attributes: true, attributeFilter: ["data-hermes-theme", "data-shell", "style"] });
-    const offPrefs = subscribePrefs(() => {
-      this.paintRoot();
-      this.kick();
-    });
-    sync();
-    return () => {
-      observer.disconnect();
-      offPrefs();
-      this.deactivate();
-      void ctx;
-    };
-  }
-  isActive() {
-    const root = document.documentElement;
-    return root.dataset.shell === "portal" && isPaganThemeName(root.dataset.hermesTheme);
-  }
-  activate() {
-    if (this.running || !this.ctx) return;
-    this.running = true;
-    const ctx = this.ctx;
-    this.busy = Boolean(host2?.state?.busy?.get?.());
-    this.busyAt = Date.now();
-    this.pos = getPrefs().staffPos;
-    this.storedId = host2?.state?.focusedStoredSessionId?.get?.() ?? null;
-    if (!this.principle) this.principle = nextPrinciple();
-    this.paintRoot();
-    this.loop = createBudgetedLoop(() => this.frame(), {
-      fps: 30,
-      idleWhen: () => !this.running || this.dirtyFrames <= 0 && !this.dragging && performance.now() > Math.max(this.holds.staff, this.holds.presence)
-    });
-    this.cleanups.push(() => this.loop?.dispose());
-    this.cleanups.push(ctx.setInterval(() => {
-      if (this.busy) this.kick(1);
-    }, 250));
-    paganOrrery.choreo = {
-      landing: (surface) => this.landing(surface),
-      lift: (input, text2) => this.lift(input, text2),
-      send: (surface, bar) => this.sendFromLanding(surface, bar)
-    };
-    this.cleanups.push(() => {
-      paganOrrery.choreo = null;
-    });
-    if (typeof ResizeObserver !== "undefined") {
-      const bars = new ResizeObserver(() => this.kick(2));
-      this.barWatch = bars;
-      this.cleanups.push(() => {
-        bars.disconnect();
-        this.barWatch = null;
-        this.watchedBar = null;
-        this.watchedContent = null;
-      });
-      const watch = new ResizeObserver((entries) => {
-        for (const entry of entries) this.measureFold(entry.target);
-      });
-      this.foldWatch = watch;
-      this.cleanups.push(() => {
-        watch.disconnect();
-        this.foldWatch = null;
-        this.folds = /* @__PURE__ */ new WeakMap();
-      });
-    }
-    const body = new MutationObserver((records) => {
-      if (landingMayChange(records)) this.kick();
-    });
-    body.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-chat-landing", "data-pane-hidden", "aria-current"] });
-    this.cleanups.push(() => body.disconnect());
-    this.cleanups.push(ctx.addEventListener(window, "resize", () => this.kick()));
-    this.cleanups.push(ctx.addEventListener(document, "scroll", () => this.kick(), { capture: true, passive: true }));
-    for (const type of ["pointerdown", "mousedown"]) {
-      this.cleanups.push(
-        ctx.addEventListener(window, type, (event) => {
-          if (!this.foldHit(event)) return;
-          event.preventDefault();
-          event.stopPropagation();
-        }, true)
-      );
-    }
-    this.cleanups.push(
-      ctx.addEventListener(window, "click", (event) => {
-        const fold = this.foldHit(event);
-        if (fold) {
-          event.preventDefault();
-          event.stopPropagation();
-          this.toggleFold(fold);
-          return;
-        }
-        if (this.onChatsHeader(event)) {
-          event.preventDefault();
-          event.stopPropagation();
-          updatePrefs({ chatsFolded: !getPrefs().chatsFolded });
-          return;
-        }
-        if (event.target instanceof Element) {
-          const sendBtn = event.target.closest(".portal-composer-send, .portal-composer-queue");
-          if (sendBtn) {
-            const input = sendBtn.closest(SURFACE2)?.querySelector("[data-slot=composer-rich-input], textarea");
-            if (input) this.lastDraft = (input.value ?? input.textContent ?? "").trim();
-          }
-          if (event.target.closest(SURFACE2)) this.origin = event.target;
-        }
-        if (isExplicitNewChatTarget(event.target)) this.newChat();
-      }, true)
-    );
-    this.cleanups.push(
-      ctx.addEventListener(window, "keydown", (event) => {
-        if (!(event instanceof KeyboardEvent)) return;
-        if (event.key === "Enter" && !event.shiftKey && !event.isComposing && event.target instanceof Element) {
-          const input = event.target.closest("[data-slot=composer-rich-input], textarea");
-          if (input) this.lastDraft = (input.value ?? input.textContent ?? "").trim();
-        }
-        if (event.altKey || event.shiftKey || !(event.ctrlKey || event.metaKey)) return;
-        const key = event.key.toLowerCase();
-        if (key === "n" || key === "t") this.newChat();
-      }, true)
-    );
-    this.cleanups.push(ctx.addEventListener(window, "hermes:new-session-shortcut", () => this.newChat()));
-    if (host2?.state?.focusedStoredSessionId?.subscribe) {
-      this.cleanups.push(
-        host2.state.focusedStoredSessionId.subscribe((value) => {
-          const next = value ?? null;
-          if (this.storedId !== null && next === null) this.rotatePrinciple();
-          this.storedId = next;
-        })
-      );
-    }
-    if (host2?.state?.busy?.subscribe) {
-      this.cleanups.push(
-        host2.state.busy.subscribe((value) => {
-          const next = Boolean(value);
-          if (next === this.busy) return;
-          this.busy = next;
-          if (next) {
-            this.busyAt = Date.now();
-            this.streamed = false;
-            this.line = "";
-            this.kick();
-            this.ctx?.setTimeout(() => this.sendLight(), 0);
-          } else {
-            this.keepPresence();
-            if (!this.landReply()) this.ctx?.setTimeout(() => this.landReply(), 160);
-            this.kick();
-          }
-        })
-      );
-    }
-    this.kick();
-  }
-  deactivate() {
-    if (!this.running) return;
-    this.running = false;
-    for (const fn of this.cleanups.splice(0)) fn();
-    this.loop = null;
-    this.unmount();
-    for (const el of document.querySelectorAll("[data-pagan-staff], [data-pagan-live]")) {
-      el.removeAttribute("data-pagan-staff");
-      el.removeAttribute("data-pagan-live");
-    }
-    const root = document.documentElement;
-    root.removeAttribute("data-pagan-tone");
-    root.removeAttribute("data-pagan-mode");
-    root.removeAttribute("data-pagan-motion");
-    root.removeAttribute("data-pagan-chats");
-    for (const el of document.querySelectorAll("[data-pagan-count]")) el.removeAttribute("data-pagan-count");
-    for (const el of document.querySelectorAll("[data-pagan-fold]")) el.removeAttribute("data-pagan-fold");
-    for (const el of document.querySelectorAll("[data-pagan-zone]")) el.removeAttribute("data-pagan-zone");
-    this.holds = { staff: 0, presence: 0 };
-    this.leaving = null;
-    this.seat = null;
-    root.style.removeProperty("--pg-pos");
-    root.style.removeProperty(PRINCIPLE_VAR);
-  }
-  motionOn() {
-    if (!getPrefs().motion) return false;
-    return !(typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
-  }
-  /** Root attributes the CSS keys on: tone (silver gets starlight), light/dark, motion, staff position. */
-  paintRoot() {
-    if (!this.running) return;
-    const root = document.documentElement;
-    const tone = toneOfColor(root.style.getPropertyValue("--theme-primary") || getComputedStyle(root).getPropertyValue("--theme-primary"));
-    if (root.dataset.paganTone !== tone) root.dataset.paganTone = tone;
-    const mode = root.style.getPropertyValue("--dt-muted").trim().toLowerCase() === MUTED_LIGHT ? "light" : "dark";
-    if (root.dataset.paganMode !== mode) root.dataset.paganMode = mode;
-    const chats = getPrefs().chatsFolded ? "folded" : "open";
-    if (root.dataset.paganChats !== chats) root.dataset.paganChats = chats;
-    const motion = this.motionOn() ? "on" : "off";
-    if (root.dataset.paganMotion !== motion) root.dataset.paganMotion = motion;
-    if (!this.dragging) this.pos = getPrefs().staffPos;
-    const pos = String(this.pos);
-    if (root.style.getPropertyValue("--pg-pos") !== pos) root.style.setProperty("--pg-pos", pos);
-    const principle = this.principle ? principleCssValue(this.principle) : "";
-    if (principle && root.style.getPropertyValue(PRINCIPLE_VAR) !== principle) root.style.setProperty(PRINCIPLE_VAR, principle);
-  }
-  /** A fresh Hermetic principle under the ☿ on the new-chat screen (never the one just shown). */
-  rotatePrinciple() {
-    if (!this.running) return;
-    this.principle = nextPrinciple(this.principle);
-    this.paintRoot();
-  }
-  newChat() {
-    this.rotatePrinciple();
-    this.leaveChat();
-  }
-  kick(frames = 8) {
-    if (!this.running) return;
-    this.dirtyFrames = Math.max(this.dirtyFrames, frames);
-    this.loop?.wake();
-  }
-  /* ───────────────────────────── layout, every frame while needed ───────────────────────────── */
-  resolveHost() {
-    const active = document.activeElement;
-    const origin = this.origin?.isConnected ? this.origin : null;
-    const candidates = [...document.querySelectorAll(SURFACE2)].filter((el) => !el.closest(`#${FX_ID}`)).map((el) => {
-      const r = el.getBoundingClientRect();
-      return {
-        host: el,
-        hidden: Boolean(el.closest(HIDDEN_PANE2)) || r.width < 1 || r.height < 1,
-        containsOrigin: Boolean(origin && el.contains(origin)),
-        containsFocus: Boolean(active && active !== document.body && el.contains(active)),
-        primary: el.dataset.sessionAnchor === "workspace"
-      };
-    });
-    return chooseHost(candidates);
-  }
-  mount(surface) {
-    const zone = surface.closest("[data-tree-group]");
-    const container = zone && getComputedStyle(zone).position !== "static" ? zone : surface;
-    if (this.fx && this.zone === container && this.fx.isConnected) return;
-    this.unmount();
-    const fx = document.createElement("div");
-    fx.id = FX_ID;
-    fx.innerHTML = `<i class="staff"></i><i class="flow"></i><i class="foot"></i><button type="button" class="grab" title="Drag to move the staff" aria-label="Move Hermes\u2019s staff"></button><button type="button" class="crown" title="Re-centre the staff" aria-label="Re-centre Hermes\u2019s staff">${CROWN_SVG}</button><div class="presence" hidden aria-hidden="true"><span class="ouro">${OURO_SVG}</span><div><div class="who"><span class="name">Hermes</span><span>\xB7</span><span class="time"></span></div><div class="act"></div></div></div>`;
-    container.appendChild(fx);
-    this.fx = fx;
-    this.zone = container;
-    this.parts = Object.fromEntries(
-      ["staff", "flow", "foot", "grab", "crown", "presence", "ouro", "time", "act"].map((n2) => [n2, fx.querySelector(`.${n2}`)])
-    );
-    this.clockText = document.createTextNode("");
-    this.parts.time.appendChild(this.clockText);
-    this.actSpan = document.createElement("span");
-    this.actText = document.createTextNode("");
-    this.actSpan.appendChild(this.actText);
-    this.parts.act.appendChild(this.actSpan);
-    this.wireStaff();
-  }
-  unmount() {
-    this.fx?.remove();
-    this.fx = null;
-    this.zone = null;
-    this.parts = {};
-    this.clockText = null;
-    this.actSpan = null;
-    this.actText = null;
-    this.line = "";
-  }
-  rel(el) {
-    const a = el.getBoundingClientRect();
-    const z = this.zone.getBoundingClientRect();
-    return { x: a.left - z.left, y: a.top - z.top, w: a.width, h: a.height };
-  }
-  /** The column the conversation's turns are laid in (inside the thread's side padding). */
-  column(surface) {
-    const content = surface.querySelector("[data-slot=aui_thread-content]");
-    if (!content || !this.zone) return null;
-    const box = this.rel(content);
-    const cs = getComputedStyle(content);
-    const pl = parseFloat(cs.paddingLeft) || 0;
-    const pr = parseFloat(cs.paddingRight) || 0;
-    return { x: box.x + pl, y: box.y, w: Math.max(0, box.w - pl - pr), h: box.h };
-  }
-  staffX(surface) {
-    const col = this.column(surface);
-    return col ? col.x + col.w * this.pos : null;
-  }
-  /** A click on the CHATS header: it is the list's own ::before, so the hit lands on the list itself. */
-  onChatsHeader(event) {
-    if (!(event instanceof MouseEvent) || !(event.target instanceof HTMLElement) || !event.target.matches(LOOSE_CHATS)) return false;
-    const list = event.target;
-    const head = getComputedStyle(list, "::before");
-    const height = (parseFloat(head.height) || 0) + (parseFloat(head.marginBottom) || 0) + (parseFloat(getComputedStyle(list).paddingTop) || 0);
-    return event.clientY - list.getBoundingClientRect().top <= Math.max(height, 12);
-  }
-  /** How many chats the folded CHATS header stands for. */
-  countChats() {
-    for (const list of document.querySelectorAll(LOOSE_CHATS)) {
-      const n2 = String(list.querySelectorAll("[data-slot=row-button]").length);
-      if (list.dataset.paganCount !== n2) list.dataset.paganCount = n2;
-    }
-  }
-  /** Stamp data-pagan-zone="chat" / "panel" on [data-tree-group] so CSS avoids top-level :has(). */
-  stampZones() {
-    for (const el of document.querySelectorAll("[data-tree-group]")) {
-      const isSessions = el.getAttribute("data-zone-pane") === "sessions";
-      const hasChat = Boolean(el.querySelector(SURFACE2));
-      let want = null;
-      if (!isSessions && hasChat) {
-        want = "chat";
-      } else if (!isSessions && !hasChat && el.hasAttribute("data-window-end") && !el.hasAttribute("data-window-start") && !el.hasAttribute("data-pane-host") && !el.hasAttribute("data-composer-owner")) {
-        want = "panel";
-      }
-      if (want === null) {
-        if (el.hasAttribute("data-pagan-zone")) el.removeAttribute("data-pagan-zone");
-      } else if (el.getAttribute("data-pagan-zone") !== want) {
-        el.setAttribute("data-pagan-zone", want);
-      }
-    }
-  }
-  frame() {
-    if (!this.running) return;
-    this.countChats();
-    this.stampZones();
-    this.dirtyFrames -= 1;
-    const surface = this.resolveHost();
-    for (const el of document.querySelectorAll("[data-pagan-staff], [data-pagan-live]")) {
-      if (el !== surface && !el.closest(`#${FX_ID}`)) {
-        el.removeAttribute("data-pagan-staff");
-        el.removeAttribute("data-pagan-live");
-      }
-    }
-    if (!surface) {
-      this.unmount();
-      this.hostEl = null;
-      return;
-    }
-    this.hostEl = surface;
-    this.mount(surface);
-    const prefs = getPrefs();
-    const landing = surface.dataset.chatLanding === "true";
-    const showStaff = staffShown({ enabled: prefs.staff, paneWidth: surface.getBoundingClientRect().width, landing });
-    setAttr(surface, "data-pagan-staff", showStaff);
-    const blocked = Boolean(surface.querySelector("[data-slot=tool-approval-card]"));
-    const live = this.busy && prefs.presence && !landing;
-    setAttr(surface, "data-pagan-live", live);
-    const fx = this.fx;
-    setAttr(fx, "data-busy", this.busy);
-    setAttr(fx, "data-blocked", blocked);
-    setAttr(fx, "data-landing", landing);
-    this.foldPrompts(surface);
-    const now = performance.now();
-    const viewport = surface.querySelector("[data-slot=aui_thread-viewport]");
-    const composer = surface.querySelector(DOCK2) ?? surface.querySelector(BAR2);
-    if (composer !== this.watchedBar && this.barWatch) {
-      if (this.watchedBar) this.barWatch.unobserve(this.watchedBar);
-      if (composer) this.barWatch.observe(composer);
-      this.watchedBar = composer;
-    }
-    const content = surface.querySelector("[data-slot=aui_thread-content]");
-    if (content !== this.watchedContent && this.barWatch) {
-      if (this.watchedContent) this.barWatch.unobserve(this.watchedContent);
-      if (content) this.barWatch.observe(content);
-      this.watchedContent = content;
-    }
-    const header = this.zone?.querySelector("[data-panel-header]");
-    const vp = viewport ? this.rel(viewport) : this.rel(surface);
-    const top = header ? Math.max(0, this.rel(header).y + this.rel(header).h) : vp.y;
-    const groups = surface.querySelectorAll("[data-slot=aui_message-group]");
-    const lastGroup = groups[groups.length - 1];
-    const lastTurn = lastGroup?.querySelector("[data-slot=aui_response-group]") ?? lastGroup;
-    const floor = (composer ? this.rel(composer).y : vp.y + vp.h) - 18;
-    const bottom = lastTurn ? Math.min(floor, this.rel(lastTurn).y + this.rel(lastTurn).h + 14) : floor;
-    const x = this.staffX(surface);
-    const staffHeld = now < this.holds.staff;
-    for (const n2 of ["staff", "flow", "foot", "grab"]) show(this.parts[n2], !(!showStaff || x === null || staffHeld));
-    const crown = this.parts.crown;
-    const seat = landing ? this.landingSeat(surface) : null;
-    show(crown, !(landing ? !seat : !showStaff || x === null));
-    if (seat) {
-      setStyle(crown, "left", `${seat.x + seat.w / 2}px`);
-      setStyle(crown, "top", `${seat.y}px`);
-      setStyle(crown, "width", `${seat.w}px`);
-      setStyle(crown, "height", `${seat.h}px`);
-      setStyle(crown, "marginLeft", `${-seat.w / 2}px`);
-      if (crown.tabIndex !== -1) crown.tabIndex = -1;
-    } else if (showStaff && x !== null) {
-      const crownTop = top + 10;
-      const staffTop = crownTop + 38;
-      const height = `${Math.max(0, bottom - staffTop)}px`;
-      const leftPx = `${x}px`;
-      const staffTopPx = `${staffTop}px`;
-      setStyle(this.parts.staff, "left", leftPx);
-      setStyle(this.parts.staff, "top", staffTopPx);
-      setStyle(this.parts.staff, "height", height);
-      setStyle(this.parts.grab, "left", leftPx);
-      setStyle(this.parts.grab, "top", staffTopPx);
-      setStyle(this.parts.grab, "height", height);
-      setStyle(this.parts.flow, "left", leftPx);
-      setStyle(this.parts.flow, "top", staffTopPx);
-      setVar(fx, "--pg-fall", `${Math.max(0, bottom - staffTop - 120)}px`);
-      setStyle(this.parts.foot, "left", leftPx);
-      setStyle(this.parts.foot, "top", `${bottom}px`);
-      setStyle(crown, "left", leftPx);
-      setStyle(crown, "top", `${crownTop}px`);
-      setStyle(crown, "width", "");
-      setStyle(crown, "height", "");
-      setStyle(crown, "marginLeft", "");
-      if (crown.tabIndex !== 0) crown.tabIndex = 0;
-    }
-    this.layoutPresence(surface, live, blocked, showStaff ? x : null);
-  }
-  layoutPresence(surface, live, blocked, staffX) {
-    const presence = this.parts.presence;
-    if (!live) {
-      show(presence, false);
-      this.line = "";
-      if (this.actText && this.actText.data !== "") this.actText.data = "";
-      return;
-    }
-    const groups = surface.querySelectorAll("[data-slot=aui_message-group]");
-    const group = groups[groups.length - 1];
-    const anchor = group?.querySelector("[data-slot=aui_response-group]");
-    if (!group) {
-      show(presence, false);
-      return;
-    }
-    show(presence, true);
-    const visibility = performance.now() < this.holds.presence ? "hidden" : "";
-    setStyle(presence, "visibility", visibility);
-    const a = anchor ? this.rel(anchor) : (() => {
-      const g = this.rel(group);
-      return { x: g.x, y: g.y + g.h, w: g.w, h: 0 };
-    })();
-    setStyle(presence, "left", `${staffX !== null ? staffX - 21 : a.x}px`);
-    setStyle(presence, "top", `${a.y + 8}px`);
-    const running = [...group.querySelectorAll(RUNNING_ROW)].pop();
-    const rows = group.querySelectorAll("[data-tool-row]").length;
-    const next = presenceLine({
-      blocked,
-      runningStep: running?.querySelector("[data-slot=tool-title]")?.textContent ?? null,
-      // The streaming marker flags the whole running turn, so "writing" is read from reply text appearing.
-      streaming: Boolean(group.querySelector(".aui-md")?.textContent?.trim()),
-      doneSteps: rows - (running ? 1 : 0)
-    });
-    if (group.querySelector(".aui-md")?.textContent?.trim()) this.streamed = true;
-    if (next !== this.line) this.say(next);
-    const time = blocked ? "waiting for you" : clock(Date.now() - this.busyAt);
-    if (this.clockText && this.clockText.data !== time) this.clockText.data = time;
-  }
-  say(text2) {
-    this.line = text2;
-    if (this.actText && this.actText.data !== text2) this.actText.data = text2;
-    if (this.actSpan && this.motionOn()) {
-      this.anim(this.actSpan, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 320, { fill: "none" });
-    }
-  }
-  /* ───────────────────────────── the staff: drag and re-centre ───────────────────────────── */
-  wireStaff() {
-    const grab = this.parts.grab;
-    const crown = this.parts.crown;
-    const setPos = (value, save) => {
-      this.pos = clampStaff(value);
-      document.documentElement.style.setProperty("--pg-pos", String(this.pos));
-      if (save) updatePrefs({ staffPos: this.pos });
-      this.kick();
-    };
-    grab.addEventListener("pointerdown", (event) => {
-      const surface = this.hostEl;
-      const col = surface && this.column(surface);
-      if (!col || !this.zone) return;
-      event.preventDefault();
-      grab.setPointerCapture(event.pointerId);
-      this.dragging = true;
-      const zoneLeft = this.zone.getBoundingClientRect().left;
-      const move = (e) => setPos((e.clientX - zoneLeft - col.x) / Math.max(1, col.w), false);
-      const up = () => {
-        this.dragging = false;
-        grab.removeEventListener("pointermove", move);
-        grab.removeEventListener("pointerup", up);
-        grab.removeEventListener("pointercancel", up);
-        setPos(this.pos, true);
-      };
-      grab.addEventListener("pointermove", move);
-      grab.addEventListener("pointerup", up);
-      grab.addEventListener("pointercancel", up);
-    });
-    grab.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      event.preventDefault();
-      setPos(this.pos + (event.key === "ArrowLeft" ? -0.02 : 0.02), true);
-    });
-    crown.addEventListener("click", () => {
-      setPos(0.5, true);
-      const c = this.rel(crown);
-      this.radiate(c.x + c.w / 2, c.y + 8);
-    });
-  }
-  /* ───────────────────────────── Quicksilver motion ───────────────────────────── */
-  dot(cls, style) {
-    const el = document.createElement("i");
-    el.className = cls;
-    Object.assign(el.style, style);
-    this.fx.appendChild(el);
-    return el;
-  }
-  anim(el, frames, ms, opts = {}) {
-    if (!el || !this.motionOn() || typeof el.animate !== "function") return null;
-    return el.animate(frames, { duration: ms, easing: EASE, fill: "forwards", ...opts });
-  }
-  later(ms, fn) {
-    this.ctx?.setTimeout(fn, ms);
-  }
-  radiate(x, y) {
-    if (!this.fx || !this.motionOn()) return;
-    const ping = this.dot("ping", { left: `${x}px`, top: `${y}px` });
-    this.anim(ping, [{ transform: "scale(1)", opacity: 1 }, { transform: "scale(5)", opacity: 0 }], 900, { easing: "ease-out" });
-    this.anim(this.parts.crown, [{}, { filter: "drop-shadow(0 0 14px var(--pg-acc)) brightness(1.6)", offset: 0.3 }, {}], 1200, { fill: "none" });
-    this.later(1e3, () => ping.remove());
-  }
-  /** Send: two lights run along the command bar's edge to the staff, and a bead climbs it to the crown. */
-  sendLight() {
-    if (!this.running || !this.motionOn() || paganOrrery.ownsSend()) return;
-    const surface = this.resolveHost();
-    if (!surface) return;
-    this.mount(surface);
-    const bar = surface.querySelector("[data-slot=composer-surface]");
-    if (!bar || !this.fx) return;
-    const b = this.rel(bar);
-    const showStaff = surface.hasAttribute("data-pagan-staff") || staffShown({ enabled: getPrefs().staff, paneWidth: surface.getBoundingClientRect().width, landing: false });
-    const x = (showStaff ? this.staffX(surface) : null) ?? b.x + b.w / 2;
-    const input = surface.querySelector("[data-slot=composer-rich-input]");
-    if (input && this.lastDraft.trim()) {
-      const r = this.rel(input);
-      const ghost = this.dot("ghost", { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, font: getComputedStyle(input).font });
-      ghost.textContent = this.lastDraft.trim();
-      this.anim(ghost, [{ opacity: 1 }, { opacity: 0, transform: "translateY(-26px)", filter: "blur(6px)" }], 900, { easing: "ease-out" });
-      this.later(900, () => ghost.remove());
-    }
-    this.lastDraft = "";
-    const left = this.dot("edge", { left: `${b.x + 14}px`, top: `${b.y - 1}px` });
-    const right = this.dot("edge", { left: `${b.x + b.w - 94}px`, top: `${b.y - 1}px` });
-    this.anim(left, [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { transform: `translateX(${x - b.x - 54}px)`, opacity: 1 }], 800);
-    this.anim(right, [{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { transform: `translateX(${x - (b.x + b.w - 94) - 40}px)`, opacity: 1 }], 800);
-    this.anim(bar, [{}, { borderColor: "var(--pg-acc)", boxShadow: "0 0 16px -2px color-mix(in srgb, var(--pg-acc) 45%, transparent)", offset: 0.45 }, {}], 1600, { fill: "none" });
-    this.later(780, () => {
-      left.remove();
-      right.remove();
-      if (!this.fx) return;
-      const spark = this.dot("spark", { left: `${x}px`, top: `${b.y}px` });
-      this.anim(spark, [{ transform: "scale(.3)" }, { transform: "scale(1.5)", offset: 0.4 }, { transform: "scale(.4)", opacity: 0 }], 500);
-      if (!showStaff || this.parts.crown.hidden) {
-        this.later(500, () => spark.remove());
-        return;
-      }
-      const topY = this.rel(this.parts.crown).y + 8;
-      const climb = b.y - topY;
-      const trail = this.dot("trail", { left: `${x}px`, top: `${topY}px`, height: `${climb}px` });
-      const bead = this.dot("bead", { left: `${x}px`, top: `${b.y}px` });
-      this.anim(trail, [{ transform: "scaleY(0)", opacity: 1 }, { transform: "scaleY(1)", opacity: 0.9, offset: 0.7 }, { transform: "scaleY(1)", opacity: 0 }], 1100);
-      this.anim(bead, [{ transform: "none" }, { transform: `translateY(${-climb}px)` }], 760, { easing: "cubic-bezier(.5,0,.2,1)" });
-      this.later(760, () => {
-        bead.remove();
-        this.radiate(x, topY);
-        this.later(300, () => this.dropToPresence());
-      });
-      this.later(1700, () => {
-        trail.remove();
-        spark.remove();
-      });
-    });
-  }
-  /* ───────────────────────────── the Axis ───────────────────────────── */
-  /** Where the crown sits on the landing: the dock's ::before is its (empty) room. Read while the
-   *  dock stands still: a FLIP in flight would carry the seat along with it. */
-  landingSeat(surface) {
-    const dock = surface.querySelector(DOCK2);
-    if (!dock) return null;
-    if (this.seat && dock.getAnimations?.().length) return this.seat;
-    const room = getComputedStyle(dock, "::before");
-    if (!room.content || room.content === "none" || room.display === "none") return this.seat = null;
-    const d = this.rel(dock);
-    const top = d.y + (parseFloat(getComputedStyle(dock).paddingTop) || 0) + (parseFloat(room.marginTop) || 0);
-    const w = parseFloat(room.width) || LANDING_CROWN.w;
-    const h = parseFloat(room.height) || LANDING_CROWN.h;
-    this.seat = { x: d.x + d.w / 2 - w / 2, y: top, w, h };
-    return this.seat;
-  }
-  /** The crown's own box in the zone (its layout box, without any FLIP transform). */
-  crownBox() {
-    const crown = this.parts.crown;
-    if (!crown || crown.hidden) return null;
-    const w = parseFloat(crown.style.width) || STAFF_CROWN.w;
-    const h = parseFloat(crown.style.height) || STAFF_CROWN.h;
-    return { x: (parseFloat(crown.style.left) || 0) - w / 2, y: parseFloat(crown.style.top) || 0, w, h };
-  }
-  /** Move the crown from `from` to wherever it now stands (FLIP: Desktop's layout is already final),
-   *  like a rook: along one axis, then the other, never on a diagonal. `upright` climbs or descends
-   *  first and slides along the top after (Send); otherwise it slides along the top first and then
-   *  descends (New chat). The size changes on the vertical leg. Returns the whole move's length. */
-  rookCrown(from, upright, vertical, delay) {
-    const to = this.crownBox();
-    if (!to) return 0;
-    const k = from.w / Math.max(1, to.w);
-    const dx = from.x + from.w / 2 - (to.x + to.w / 2);
-    const along = rookLegs(dx);
-    const first = upright ? vertical : along;
-    const total = vertical + along;
-    const start = { transformOrigin: "0 0", transform: `translate(${from.x - to.x}px, ${from.y - to.y}px) scale(${k})`, easing: GLIDE };
-    const end = { transformOrigin: "0 0", transform: "none" };
-    const corner = upright ? { transform: `translate(${from.x + from.w / 2 - to.w / 2 - to.x}px, 0px) scale(1)` } : { transform: `translate(${to.x + to.w / 2 - from.w / 2 - to.x}px, ${from.y - to.y}px) scale(${k})` };
-    const frames = along ? [start, { transformOrigin: "0 0", ...corner, offset: first / total, easing: GLIDE }, end] : [start, end];
-    this.anim(this.parts.crown, frames, total, { delay, easing: "linear", fill: "backwards" });
-    return total;
-  }
-  /** Slide the command bar from where it was (`from`, client) to where Desktop just put it. */
-  flipDock(surface, from, ms, delay) {
-    const dock = surface.querySelector(DOCK2);
-    const bar = surface.querySelector(BAR2);
-    if (!dock || !bar || !from || !this.motionOn()) return;
-    const w1 = dock.getBoundingClientRect().width;
-    const w0 = from.width + (w1 - bar.getBoundingClientRect().width);
-    const inline = dock.style.width;
-    dock.style.width = `${w0}px`;
-    const m = bar.getBoundingClientRect();
-    dock.style.width = inline;
-    this.anim(dock, [
-      { transform: `translate(${from.left - m.left}px, ${from.top - m.top}px)`, width: `${w0}px` },
-      { transform: "translate(0, 0)", width: `${w1}px` }
-    ], ms, { delay, easing: GLIDE, fill: "backwards" });
-  }
-  play(el, frames, ms, opts) {
-    try {
-      this.anim(el, frames, ms, opts);
-    } catch {
-    }
-  }
-  /** The principle comes into focus under the crown. */
-  revealPrinciple(surface, delay) {
-    this.play(surface.querySelector(DOCK2), [
-      { opacity: 0, letterSpacing: "0.24em", filter: "blur(5px)" },
-      { opacity: 1, letterSpacing: "0.005em", filter: "blur(0)" }
-    ], 800, { delay, easing: SETTLE, fill: "backwards", pseudoElement: "::after" });
-  }
-  /** New chat: the old conversation sinks and dims, the staff draws up into the crown. The crown's
-   *  journey to the landing starts when the landing appears (landing()). */
-  leaveChat() {
-    if (!this.running || !this.motionOn()) return;
-    const surface = this.resolveHost();
-    const viewport = surface?.querySelector(VIEWPORT);
-    if (!surface || !viewport || surface.dataset.chatLanding === "true") return;
-    this.mount(surface);
-    if (!this.fx) return;
-    this.leaving = { at: performance.now(), crown: this.crownBox(), bar: surface.querySelector(BAR2)?.getBoundingClientRect() ?? null };
-    const old = this.cloneTranscript(surface, viewport);
-    this.anim(old, [{ opacity: 1, transform: "none", filter: "none" }, { opacity: 0, transform: "translateY(22px) scale(.985)", filter: "blur(5px)" }], 620, { easing: ACCEL });
-    this.later(700, () => old.remove());
-    const staff = this.parts.staff;
-    if (!staff.hidden) {
-      const line = this.dot("axis", { left: staff.style.left, top: staff.style.top, height: staff.style.height });
-      this.anim(line, [{ transform: "scaleY(1)" }, { transform: "scaleY(0)" }], 520, { easing: ACCEL });
-      this.later(560, () => line.remove());
-    }
-  }
-  /** A copy of the conversation over itself, laid out as it was (the staff layout and the prompt
-   *  widths key on ancestors and content a bare copy would lose). */
-  cloneTranscript(surface, viewport) {
-    const v = this.rel(viewport);
-    const box = document.createElement("b");
-    box.className = "old";
-    Object.assign(box.style, { left: `${v.x}px`, top: `${v.y}px`, width: `${v.w}px`, height: `${v.h}px` });
-    let at = surface.cloneNode(false);
-    at.removeAttribute("id");
-    at.removeAttribute("data-session-anchor");
-    at.removeAttribute("data-pagan-live");
-    at.style.position = "absolute";
-    at.style.inset = "0";
-    box.appendChild(at);
-    const chain = [];
-    for (let e = viewport.parentElement; e && e !== surface; e = e.parentElement) chain.unshift(e);
-    for (const e of chain) {
-      const c = e.cloneNode(false);
-      c.removeAttribute("id");
-      at.appendChild(c);
-      at = c;
-    }
-    const copy = viewport.cloneNode(true);
-    copy.removeAttribute("data-slot");
-    copy.style.cssText = "position:absolute;inset:0;overflow:hidden";
-    at.appendChild(copy);
-    box.inert = true;
-    box.setAttribute("aria-hidden", "true");
-    this.fx.appendChild(box);
-    copy.scrollTop = viewport.scrollTop;
-    const widths = [...viewport.querySelectorAll("[data-slot=aui_user-bubble-actions]")].map((e) => e.getBoundingClientRect().width);
-    copy.querySelectorAll("[data-slot=aui_user-bubble-actions]").forEach((e, i) => {
-      if (widths[i]) e.style.width = `${widths[i]}px`;
-    });
-    return box;
-  }
-  /** A landing appeared (orrery.ts): the crown comes to its seat; returns when the sky may open. */
-  landing(surface) {
-    if (!this.running) return 0;
-    const left = this.leaving && performance.now() - this.leaving.at < 900 ? this.leaving : null;
-    this.leaving = null;
-    this.seat = null;
-    this.origin = null;
-    this.frame();
-    if (!this.motionOn() || this.parts.crown?.hidden) return 0;
-    if (left) {
-      let along = 0;
-      if (left.crown) {
-        along = this.rookCrown(left.crown, false, AXIS.descend, AXIS.travelDelay) - AXIS.descend;
-      } else {
-        this.anim(this.parts.crown, [{ opacity: 0, transform: "translateY(-14px) scale(.92)" }, { opacity: 1, transform: "none" }], 700, { delay: AXIS.travelDelay, easing: SETTLE, fill: "backwards" });
-      }
-      const arrive = AXIS.travelDelay + along + AXIS.descend;
-      this.flipDock(surface, left.bar, AXIS.descend, AXIS.travelDelay + along);
-      this.revealPrinciple(surface, arrive - 100);
-      this.later(arrive, () => this.pingJewel());
-      return arrive;
-    }
-    this.anim(this.parts.crown, [{ opacity: 0, transform: "translateY(-14px) scale(.92)" }, { opacity: 1, transform: "none" }], 900, { easing: SETTLE, fill: "backwards" });
-    this.revealPrinciple(surface, 200);
-    return AXIS.coldSkyAt;
-  }
-  pingJewel() {
-    const c = this.crownBox();
-    if (c) this.radiate(c.x + c.w / 2, c.y + c.h * JEWEL_Y);
-  }
-  /** Enter on the landing: your words lift out of the composer (Desktop has just emptied it). */
-  lift(input, text2) {
-    const surface = input.closest(SURFACE2);
-    if (!this.running || !this.motionOn() || !surface) return;
-    this.mount(surface);
-    if (!this.fx) return;
-    const r = this.rel(input);
-    const cs = getComputedStyle(input);
-    const ghost = this.dot("ghost", { left: `${r.x}px`, top: `${r.y + (parseFloat(cs.paddingTop) || 0)}px`, width: `${r.w}px`, font: cs.font, lineHeight: cs.lineHeight });
-    ghost.textContent = text2;
-    this.anim(ghost, [{ opacity: 1, transform: "none", filter: "none" }, { opacity: 0, transform: "translateY(-34px)", filter: "blur(5px)" }], 560, { easing: ACCEL });
-    this.later(600, () => ghost.remove());
-    this.play(surface.querySelector("[data-slot=portal-composer-placeholder]"), [{ opacity: 0 }, { opacity: 1 }], 400, { delay: 650, fill: "backwards" });
-  }
-  /** The landing gave way to the conversation after a send (orrery.ts). The crown rises to the head
-   *  of the chat as the composer sinks, the line between them becomes the staff, and a bead falls
-   *  from the crown into the ouroboros. */
-  sendFromLanding(surface, bar) {
-    if (!this.running || !this.motionOn()) return;
-    this.mount(surface);
-    if (!this.fx) return;
-    const seat = this.seat;
-    const dockBox = seat ? { x: seat.x + seat.w / 2, y: seat.y + seat.h } : null;
-    const now = performance.now();
-    this.holds = { staff: now + 6e4, presence: now + 6e4 };
-    this.origin = null;
-    this.frame();
-    if (seat && dockBox && this.principle) {
-      const width = Math.min(620, Math.max(seat.w, (bar?.width ?? 600) + 10));
-      const p = this.dot("prin", { left: `${dockBox.x - width / 2}px`, top: `${dockBox.y + 12}px`, width: `${width}px` });
-      p.textContent = this.principle;
-      this.anim(p, [{ opacity: 1, filter: "none" }, { opacity: 0, transform: "translateY(-10px)", filter: "blur(4px)" }], 360, { easing: ACCEL });
-      this.later(400, () => p.remove());
-    }
-    this.flipDock(surface, bar, AXIS.climb, AXIS.riseAt);
-    this.play(surface.querySelector("[data-slot=aui_thread-content]"), [{ opacity: 0 }, { opacity: 1 }], 450, { delay: AXIS.riseAt + AXIS.climb - 150, easing: "ease-out", fill: "backwards" });
-    const crown = this.crownBox();
-    if (!seat || !crown) {
-      this.holds = { staff: 0, presence: 0 };
-      return;
-    }
-    const arrive = AXIS.riseAt + this.rookCrown(seat, true, AXIS.climb, AXIS.riseAt);
-    this.holds = { staff: now + 6e4, presence: now + 6e4 };
-    this.later(arrive + 30, () => {
-      this.holds.staff = 0;
-      this.holds.presence = performance.now() + AXIS.fire + AXIS.beadMs + 200;
-      this.frame();
-      this.pingJewel();
-      const staff = this.parts.staff;
-      if (staff.hidden) {
-        this.holds.presence = 0;
-        return;
-      }
-      this.anim(staff, [{ transformOrigin: "top", transform: "scaleY(0)" }, { transformOrigin: "top", transform: "scaleY(1)" }], AXIS.fire, { easing: SETTLE, fill: "backwards" });
-      this.anim(this.parts.foot, [{ opacity: 0, transform: "scale(.3)" }, { opacity: 1, transform: "none" }], 300, { delay: AXIS.fire - 60, easing: SETTLE, fill: "backwards" });
-      this.later(AXIS.fire, () => this.dropToPresence(AXIS.beadMs));
-    });
-  }
-  /** The drop falls from the crown into the ouroboros as he wakes. */
-  dropToPresence(ms = 700) {
-    const ouro = this.parts.ouro;
-    this.frame();
-    if (!this.fx || !ouro || this.parts.presence.hidden || this.parts.crown.hidden) return;
-    const r = this.rel(ouro);
-    const c = this.crownBox();
-    const x0 = c.x + c.w / 2;
-    const top = c.y + c.h * JEWEL_Y;
-    const x = r.x + r.w / 2;
-    const fall = r.y + r.h / 2 - top;
-    if (fall <= 0) return;
-    const bead = this.dot("bead", { left: `${x0}px`, top: `${top}px` });
-    this.anim(bead, [{ transform: "none", opacity: 0 }, { opacity: 1, offset: 0.1 }, { transform: `translate(${x - x0}px, ${fall}px)`, opacity: 1 }], ms, { easing: "cubic-bezier(.6,0,.4,1)" });
-    this.later(ms, () => {
-      bead.remove();
-      this.holds.presence = 0;
-      this.frame();
-      this.anim(ouro, [{ transform: "scale(.3)", filter: "brightness(3) blur(2px)", opacity: 0 }, { transform: "none", opacity: 1 }], 700, { easing: SETTLE, fill: "backwards" });
-      this.anim(this.parts.presence.lastElementChild, [{ opacity: 0, transform: "translateX(-8px)" }, { opacity: 1, transform: "none" }], 600, { delay: 200, fill: "backwards" });
-      this.radiate(x, r.y + r.h / 2);
-    });
-  }
-  /** He's done: a copy of the ouroboros stays put while Desktop swaps in the reply, and the room his
-   *  presence held at the head of the reply closes smoothly instead of snapping shut. */
-  keepPresence() {
-    const presence = this.parts.presence;
-    this.presenceGhost?.remove();
-    this.presenceGhost = null;
-    if (!this.fx || !presence || presence.hidden || presence.style.visibility === "hidden" || !this.motionOn()) return;
-    const ghost = presence.cloneNode(true);
-    ghost.classList.add("ghosted");
-    this.fx.appendChild(ghost);
-    this.presenceGhost = ghost;
-    this.later(1400, () => ghost.remove());
-    const groups = this.hostEl?.querySelectorAll("[data-slot=aui_message-group]");
-    const group = groups?.[groups.length - 1]?.querySelector("[data-slot=aui_response-group]") ?? null;
-    if (group) this.anim(group, [{ paddingTop: getComputedStyle(group).paddingTop }, {}], 520, { easing: GLIDE, fill: "none" });
-  }
-  /** The reply lands: the ouroboros closes into Hermes's lozenge on the staff as a bead runs down to
-   *  it, and (unless you watched it stream in) his paragraphs rise in turn. False when the reply
-   *  isn't on screen yet. */
-  landReply() {
-    const ghost = this.presenceGhost;
-    if (!this.running || !this.motionOn() || this.busy) {
-      ghost?.remove();
-      this.presenceGhost = null;
-      return true;
-    }
-    const surface = this.hostEl ?? this.resolveHost();
-    const groups = surface?.querySelectorAll("[data-slot=aui_message-group]");
-    const group = groups?.[groups.length - 1]?.querySelector("[data-slot=aui_response-group]");
-    const md = group?.querySelector(".aui-md");
-    if (!surface || !group || !this.fx || !md?.textContent?.trim()) return false;
-    this.presenceGhost = null;
-    surface.removeAttribute("data-pagan-live");
-    const x = surface.hasAttribute("data-pagan-staff") ? this.staffX(surface) : null;
-    let start = 0;
-    if (ghost && x !== null) {
-      const g = this.rel(group);
-      const ouro = ghost.querySelector(".ouro");
-      const o = ouro ? this.rel(ouro) : this.rel(ghost);
-      const lz = { x, y: g.y + 7 };
-      this.anim(ghost, [
-        { transformOrigin: "21px 21px", transform: "none", opacity: 1 },
-        { transformOrigin: "21px 21px", transform: `translate(${lz.x - (o.x + o.w / 2)}px, ${lz.y - (o.y + o.h / 2)}px) scale(.2)`, opacity: 0 }
-      ], 520, { easing: GLIDE });
-      this.later(520, () => {
-        ghost.remove();
-        this.radiate(lz.x, lz.y);
-      });
-      const c = this.crownBox();
-      if (c) {
-        const top = c.y + c.h * JEWEL_Y;
-        const bead = this.dot("bead", { left: `${x}px`, top: `${top}px` });
-        this.anim(bead, [{ transform: "none", opacity: 0 }, { opacity: 1, offset: 0.1 }, { transform: `translateY(${lz.y - top}px)`, opacity: 1 }], 520, { easing: GLIDE });
-        this.later(540, () => bead.remove());
-      }
-      this.play(group, [{ opacity: 0 }, { opacity: 1 }], 400, { delay: 450, fill: "backwards", pseudoElement: "::after" });
-      this.play(group, [{ opacity: 0 }, { opacity: 1 }], 600, { delay: 300, fill: "backwards", pseudoElement: "::before" });
-      start = 560;
-    } else {
-      ghost?.remove();
-    }
-    if (!this.streamed) {
-      ;
-      [...md.children].slice(0, 8).forEach(
-        (child, i) => this.anim(child, [{ opacity: 0, transform: "translateY(10px)", filter: "blur(3px)" }, { opacity: 1, transform: "none", filter: "none" }], 650, { delay: start + i * 130, easing: SETTLE, fill: "backwards" })
-      );
-    }
-    this.streamed = false;
-    return true;
-  }
-  /* ───────────────────────────── long prompts fold ───────────────────────────── */
-  foldPrompts(surface) {
-    for (const text2 of surface.querySelectorAll(PROMPT_TEXT)) {
-      if (!this.folds.has(text2)) {
-        this.folds.set(text2, false);
-        if (this.foldWatch) this.foldWatch.observe(text2);
-        else this.measureFold(text2);
-      }
-      this.stampFold(text2);
-    }
-  }
-  measureFold(text2) {
-    if (!text2.isConnected) {
-      this.foldWatch?.unobserve(text2);
-      return;
-    }
-    const cs = getComputedStyle(text2);
-    const line = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 16) * 1.5;
-    this.folds.set(text2, promptFolds(text2.scrollHeight, line));
-    this.stampFold(text2);
-  }
-  stampFold(text2) {
-    const root = text2.closest(PROMPT_ROOT);
-    if (!root) return;
-    const id = root.dataset.messageId ?? "";
-    const want = this.folds.get(text2) ? id && this.openPrompts.has(id) ? "open" : "closed" : null;
-    if (want === null) {
-      if (root.hasAttribute("data-pagan-fold")) root.removeAttribute("data-pagan-fold");
-    } else if (root.dataset.paganFold !== want) {
-      root.dataset.paganFold = want;
-    }
-  }
-  /** A click on a folded prompt's SHOW ALL / SHOW LESS line (the text's wrapper's ::after, so the
-   *  hit lands on the wrapper itself, below the text). */
-  foldHit(event) {
-    if (!(event instanceof MouseEvent) || !(event.target instanceof HTMLElement)) return null;
-    const root = event.target.closest(`${PROMPT_ROOT}[data-pagan-fold]`);
-    const text2 = root ? [...event.target.children].find((c) => c.matches("[data-slot=aui_user-message-text]")) : null;
-    if (!root || !text2) return null;
-    return event.clientY >= text2.getBoundingClientRect().bottom ? root : null;
-  }
-  toggleFold(root) {
-    const id = root.dataset.messageId ?? "";
-    const open = root.dataset.paganFold !== "open";
-    if (id) {
-      if (open) this.openPrompts.add(id);
-      else this.openPrompts.delete(id);
-    }
-    root.dataset.paganFold = open ? "open" : "closed";
-    this.kick();
-  }
-};
-var paganOverlay = new PaganOverlay();
 
 // src/light.ts
 var LIGHT_VARS = `
@@ -2014,8 +1579,9 @@ var BOOK = "'Cormorant Garamond', 'Cormorant', 'EB Garamond', Georgia, serif";
 var CAPS = "'Cinzel', 'Cormorant Garamond', Georgia, serif";
 var SANS = "'Inter', 'Mona Sans', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif";
 var MONO = "'JetBrains Mono', 'IBM Plex Mono', ui-monospace, 'SF Mono', 'Cascadia Mono', Consolas, monospace";
-var TYPE_SCALE = 1.2;
 var UI_SERIF = `${BOOK}, ${SANS}`;
+var CADUCEUS = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M12 3v19'/%3E%3Ccircle cx='12' cy='3.2' r='1.6' fill='black'/%3E%3Cpath d='M12 6c-3-2-7-2-9-1 2 0 5 1 9 3M12 6c3-2 7-2 9-1-2 0-5 1-9 3'/%3E%3Cpath d='M12 9c4 1 4 4 0 5s-4 4 0 5M12 9c-4 1-4 4 0 5s4 4 0 5'/%3E%3C/svg%3E")`;
+var CROWN_MASK = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 80' fill='none' stroke='black'%3E%3Cpath fill='black' stroke='none' d='M53 26L4 20L11 28L53 32ZM53 35L14 32L21 40L53 41ZM53 44L25 45L32 52L53 49Z'/%3E%3Cpath fill='black' stroke='none' d='M67 26L116 20L109 28L67 32ZM67 35L106 32L99 40L67 41ZM67 44L95 45L88 52L67 49Z'/%3E%3Ccircle cx='60' cy='13' r='6' fill='black' stroke='none'/%3E%3Ccircle cx='60' cy='13' r='11.5' stroke-width='2.2'/%3E%3Cpath d='M60 24.5V82' stroke-width='3.75'/%3E%3C/svg%3E")`;
 var PAGAN_TYPOGRAPHY = {
   fontSans: UI_SERIF,
   fontMono: MONO,
@@ -2078,52 +1644,41 @@ function buildTerminal(accent) {
   };
 }
 var P = `:root:root[data-shell='portal'][data-custom-skin]:is([data-hermes-theme="${THEME_NAME}"], [data-hermes-theme^="${THEME_NAME}-accent-"])`;
-var RUNNING = `:has([data-slot=tool-glyph] [role=status])`;
-var DOCK3 = `[data-chat-landing='true'] [data-slot='composer-dock'][data-redesigned-composer]:not([data-popped-out])`;
-var RIBBON = `.portal-session-row:is([aria-current=page], [data-working], :has(> [data-slot=session-status][data-state='needs-input']))`;
-var STAFF = `[data-chat-surface][data-pagan-staff]:not([data-chat-landing='true'])`;
-var CADUCEUS = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M12 3v19'/%3E%3Ccircle cx='12' cy='3.2' r='1.6' fill='black'/%3E%3Cpath d='M12 6c-3-2-7-2-9-1 2 0 5 1 9 3M12 6c3-2 7-2 9-1-2 0-5 1-9 3'/%3E%3Cpath d='M12 9c4 1 4 4 0 5s-4 4 0 5M12 9c-4 1-4 4 0 5s4 4 0 5'/%3E%3C/svg%3E")`;
-var STILL = (scope) => `${[
-  `[data-slot=tool-block][data-tool-row]::after`,
-  `[data-slot=tool-block][data-tool-row] [data-slot=tool-title] > span`,
-  `[data-slot=tool-approval-stack] [data-slot=card-stack] > *`,
-  `.portal-session-row::after`,
-  `${DOCK3}::before`,
-  `${DOCK3}::after`,
-  `#pagan-fx, #pagan-fx *, #pagan-fx *::before, #pagan-fx *::after`
-].flatMap((sel) => sel.split(", ")).map((sel) => `${scope} ${sel}`).join(",\n")} { animation: none !important; }`;
-var glow = (pct) => `color-mix(in srgb, var(--pg-acc) ${pct}%, transparent)`;
-var SCROLL_CONTAINERS = ["[data-slot=aui_thread-viewport]", ".portal-sidebar", "[data-tree-group]", "[data-slot=dialog-content]"];
-var scroll = (suffix = "") => SCROLL_CONTAINERS.map((s) => `${P} ${s}${suffix}`).join(", ");
+var DOCK2 = `[data-chat-landing='true'] [data-slot='composer-dock'][data-redesigned-composer]:not([data-popped-out])`;
+var PANEL = `[data-tree-group][data-window-end]:not([data-window-start], [data-pane-host], [data-composer-owner], [data-zone-pane='sessions'])`;
+var CHAT_OPEN = `[data-chat-surface]:not([data-chat-landing='true'])`;
+var STILL = (scope) => [`${scope} ${DOCK2}::before`, `${scope} ${DOCK2}::after`].join(",\n") + ` { animation: none !important; }
+${scope} #pagan-aperture { display: none !important; }`;
 var TOKENS = `
 ${P} {
   --pg-acc: var(--theme-primary);
   --pg-on-acc: ${ON_ACCENT};
   --pg-acc-dim: color-mix(in srgb, var(--pg-acc) 42%, #000);
-  --pg-star: none;
-  --pg-star-text: none;
   --pg-serif: ${SERIF};
   --pg-book: ${BOOK};
   --pg-caps: ${CAPS};
-  --pg-caduceus: ${CADUCEUS};
-  --pg-pos: 0.5;
-  --pg-gap: 26px;
-  --pg-type: ${TYPE_SCALE};
   --pg-ash: ${ASH};
+  --pg-type: 1.2;
+  --pg-pos: 0.3333;
+  --pg-gap: 26px;
+  --pg-star: none;
+  --pg-star-text: none;
+  --pg-caduceus: ${CADUCEUS};
+  --pg-crown: ${CROWN_MASK};
 
-  /* Every UI type step a size up for the serif (Desktop: type.css). */
+  /* Every UI type step scaled up for Cormorant Garamond's smaller x-height. */
   --portal-type-section-size: calc(0.875rem * var(--pg-type));
   --portal-type-body-size: calc(0.875rem * var(--pg-type));
   --portal-type-ui-size: calc(0.875rem * var(--pg-type));
   --portal-type-meta-size: calc(0.75rem * var(--pg-type));
   --portal-type-micro-size: calc(0.75rem * var(--pg-type));
   --portal-type-keycap-size: calc(0.6875rem * var(--pg-type));
-  --portal-type-composer-size: calc(0.9375rem * var(--pg-type));
-  --portal-type-composer-line: calc(1.375rem * var(--pg-type));
   --portal-type-compact-size: calc(0.8125rem * var(--pg-type));
   --portal-type-caption-size: calc(0.75rem * var(--pg-type));
   --portal-type-chip-size: calc(0.75rem * var(--pg-type));
   --portal-type-display-sm-size: calc(1.25rem * var(--pg-type));
+  --portal-type-composer-size: calc(0.9375rem * var(--pg-type));
+  --portal-type-composer-line: calc(1.375rem * var(--pg-type));
 
   --portal-font-display: ${SERIF};
   --portal-font-body: var(--dt-font-chosen, 'Cormorant Garamond'), ${UI_SERIF};
@@ -2181,35 +1736,13 @@ ${P} {
   --portal-surface-brand: var(--pg-acc);
   --portal-text-on-brand: ${ON_ACCENT};
 }
-
-/* Silver (Quicksilver): starlight on accent marks only, never on text or surfaces. */
 ${P}[data-pagan-tone='silver'] {
   --pg-star: drop-shadow(0 0 3px rgba(232, 240, 248, 0.45)) drop-shadow(0 0 10px rgba(200, 216, 232, 0.16));
   --pg-star-text: 0 0 6px rgba(232, 240, 248, 0.35);
 }
-
-/* Ribbon scrollbars: a hairline that thickens on hover; the conversation's ends in a swallowtail. */
-${scroll()} { scrollbar-width: auto; scrollbar-color: auto; }
-${scroll("::-webkit-scrollbar")} { width: 12px; height: 12px; }
-${scroll("::-webkit-scrollbar-track")}, ${scroll("::-webkit-scrollbar-corner")} { background: transparent; }
-${scroll("::-webkit-scrollbar-thumb")} {
-  border: 0;
-  border-radius: 0;
-  background: linear-gradient(var(--pg-acc-dim), var(--pg-acc-dim)) center / 2px 100% no-repeat;
-}
-${scroll(":hover::-webkit-scrollbar-thumb")} { background-image: linear-gradient(var(--pg-acc), var(--pg-acc)); background-size: 3px 100%; }
-${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-thumb {
-  background:
-    linear-gradient(to bottom right, var(--pg-acc) 50%, transparent 50%) left bottom / 50% 7px no-repeat,
-    linear-gradient(to bottom left, var(--pg-acc) 50%, transparent 50%) right bottom / 50% 7px no-repeat,
-    linear-gradient(var(--pg-acc), var(--pg-acc)) center top / 100% calc(100% - 7px) no-repeat;
-  padding: 0 2px;
-  background-origin: content-box;
-  background-clip: content-box;
-}
 `;
 var RESTYLE = `
-/* Rail: the \u263F badge, the current app framed, the divider as a double rule. */
+/* Rail: the \u263F badge, active nav row border, double-rule divider, true-black stage & floor. */
 ${P} [data-slot=global-nav-badge] { position: relative; }
 ${P} [data-slot=global-nav-badge], ${P} [data-slot=global-nav-badge] > * { background: transparent !important; box-shadow: none !important; }
 ${P} [data-slot=global-nav-badge] > * { opacity: 0; }
@@ -2220,187 +1753,121 @@ ${P} [data-slot=global-nav-badge]::before {
 ${P} [data-slot=global-nav] .portal-nav-row { border-radius: 2px; }
 ${P} [data-slot=global-nav] .portal-nav-row[aria-current=page] { box-shadow: inset 0 0 0 1px var(--pg-acc-dim); background: #070708; color: #ece9e2; }
 ${P} [data-slot=rail-divider] { height: 3px; border-top: 1px solid #2a2a31; border-bottom: 1px solid #2a2a31; background: none; opacity: 1; }
+${P} [data-slot=global-nav].portal-rail { background: #000; }
+${P}, ${P} body, ${P} [data-contrib-shell] { background: #000 !important; }
+${P} [data-slot=portal-status-bar] { background: #000; }
+${P} [data-tone=brand] { color: var(--pg-acc); font-family: var(--pg-caps); letter-spacing: 0.1em; }
 
-/* Chat list: spaced capitals and a ribbon bookmark. No row numbers and no status dot: the titles get
-   the room, and the ribbon carries the state. It stands on the open chat, breathes on a chat he is
-   working in, and flashes on one that needs you. A project's chats hang from the folder on a
-   hairline; the chats outside any project sit under their own CHATS rule. */
+/* Sidebar: wordmark, active agent rule, session & project typography, project-tree hairlines. */
 ${P} .portal-sidebar-wordmark { font: 500 calc(12px * var(--pg-type))/1 var(--pg-caps); letter-spacing: 0.32em; text-transform: uppercase; color: #a39f96; }
 ${P} .portal-sidebar [data-slot=agent-heading][data-active-agent] { --portal-agent-card-rule: var(--pg-acc-dim); }
-${P} .portal-session-row > [data-slot=session-status] { display: none; }
 ${P} [data-slot=row-button] [data-slot=session-title] { font-size: calc(var(--portal-type-ui-size) * 1.04); font-weight: 500; }
 ${P} .portal-project-row .portal-project-name { font-weight: 600; letter-spacing: 0.01em; }
 ${P} .portal-project-group[data-open] > .portal-project-item .portal-project-row svg:first-child { color: var(--pg-acc); }
 ${P} .portal-project-chats { position: relative; margin-left: 18px; padding-left: 6px !important; }
-${P} .portal-project-chats::before {
-  content: ''; position: absolute; left: 0; top: 2px; bottom: 8px; width: 1px;
-  background: linear-gradient(var(--pg-acc-dim), color-mix(in srgb, var(--pg-acc-dim) 25%, transparent));
-}
-${P} .portal-project-chats .portal-session-row::before {
-  content: ''; position: absolute; inset: auto; left: -6px; top: 50%; width: 8px; height: 1px; border-radius: 0;
-  background: var(--pg-acc-dim); opacity: 0.7; z-index: 0;
-}
-${P} .portal-agent-projects + .portal-session-list:has([data-slot=row-button]) { margin-top: 14px; }
-${P} .portal-agent-projects + .portal-session-list:has([data-slot=row-button])::before {
-  content: '\u25BE\\2002 Chats'; display: flex; align-items: center; gap: 10px; margin: 0 0 6px 12px; padding: 4px 0;
-  font: 500 calc(10px * var(--pg-type))/1 var(--pg-caps); letter-spacing: 0.3em; text-transform: uppercase; color: #86827a;
-  background: linear-gradient(#2a2a31, #2a2a31) right center / calc(100% - 7em) 1px no-repeat;
-  cursor: pointer; transition: color 0.15s ease;
-}
-/* Folded (the header toggles it; see overlay.ts): only the open chat, if it is here, stays in view. */
-${P}[data-pagan-chats='folded'] .portal-agent-projects + .portal-session-list:has([data-slot=row-button])::before {
-  content: '\u25B8\\2002 Chats\\2002 \\00B7\\2002 ' attr(data-pagan-count); background-size: calc(100% - 10em) 1px;
-}
-${P}[data-pagan-chats='folded'] .portal-agent-projects + .portal-session-list > :not(:has([aria-current=page])) { display: none !important; }
-/* The ribbon: Desktop's selected-fill layer (::after), reshaped and centred on the row. Drawn with
-   gradients rather than clipped, so its glow isn't cut away. */
-${P} ${RIBBON}::after {
-  content: ''; position: absolute; inset: auto; left: auto; right: 4px; top: 50%; margin-top: -11px; width: 8px; height: 22px;
-  border-radius: 0; z-index: 1; opacity: 1; pointer-events: none; transition: none;
-  background:
-    linear-gradient(var(--pg-acc), var(--pg-acc)) top / 100% 72% no-repeat,
-    linear-gradient(to bottom right, var(--pg-acc) 50%, transparent 50%) left bottom / 50% 28% no-repeat,
-    linear-gradient(to bottom left, var(--pg-acc) 50%, transparent 50%) right bottom / 50% 28% no-repeat;
-  filter: var(--pg-star);
-}
-${P} ${RIBBON} [data-slot=session-meta] { margin-right: 12px; }
-/* While a chat's turn is live, Desktop swaps its age for a status label (Working, Background job,
-   Needs input). The ribbon says that already: the label goes, and the title gets the room. */
-${P} .portal-session-row[data-working] [data-slot=session-meta] { display: none; }
-/* He's working: the ribbon glows and breathes (opacity only, so the compositor carries it). */
-${P} .portal-session-row[data-working]::after {
-  filter: drop-shadow(0 0 4px ${glow(75)}); will-change: opacity;
-  animation: pagan-ribbon-breathe 2.4s ease-in-out infinite;
-}
-/* Done while you were elsewhere (Desktop's unread): the ribbon waits, half-lit and still, until you
-   open the chat. */
-${P} .portal-session-row:not([aria-current=page]):has(> [data-slot=session-status][data-state='unread'])::after {
-  content: ''; position: absolute; inset: auto; left: auto; right: 4px; top: 50%; margin-top: -11px; width: 8px; height: 22px;
-  border-radius: 0; z-index: 1; pointer-events: none; transition: none; opacity: 0.45;
-  background:
-    linear-gradient(var(--pg-acc), var(--pg-acc)) top / 100% 72% no-repeat,
-    linear-gradient(to bottom right, var(--pg-acc) 50%, transparent 50%) left bottom / 50% 28% no-repeat,
-    linear-gradient(to bottom left, var(--pg-acc) 50%, transparent 50%) right bottom / 50% 28% no-repeat;
-}
-${P} .portal-session-row:not([aria-current=page]):has(> [data-slot=session-status][data-state='unread']) [data-slot=session-meta] { margin-right: 12px; }
-/* He needs you: the ribbon flashes on and off. */
-${P} .portal-session-row:has(> [data-slot=session-status][data-state='needs-input'])::after {
-  filter: drop-shadow(0 0 5px ${glow(90)}); will-change: opacity;
-  animation: pagan-ribbon-flash 1.1s steps(1, end) infinite;
-}
-${P} [data-slot=session-branch-tag] { border-radius: 1px; }
-${P} [data-tone=brand] { color: var(--pg-acc); font-family: var(--pg-caps); letter-spacing: 0.1em; }
+${P} .portal-project-chats::before { content: ''; position: absolute; left: 0; top: 2px; bottom: 8px; width: 1px; background: linear-gradient(var(--pg-acc-dim), color-mix(in srgb, var(--pg-acc-dim) 25%, transparent)); }
+${P} .portal-project-chats .portal-session-row::before { content: ''; position: absolute; inset: auto; left: -6px; top: 50%; width: 8px; height: 1px; border-radius: 0; background: var(--pg-acc-dim); opacity: 0.7; z-index: 0; }
 
-/* Black and ash: the rail and the chat are true black; the chat list, the side panel (Overview,
-   Files, Review, Preview) and the chat's tab header are ash. All opaque: the window behind is a
-   translucent black (body rgba(0,0,0,.92)), so anything left clear reads as a muddy in-between. */
-${P} [data-slot=global-nav].portal-rail { background: #000; }
-/* The window's floor (the footer strip with the status chips) and every other bit of canvas. */
-${P}, ${P} body, ${P} [data-contrib-shell] { background: #000 !important; }
-${P} [data-tree-group][data-pagan-zone='panel'] {
-  background: var(--pg-ash) !important;
+/* Side panels & tab headers: ash ground matching the sessions sidebar. */
+${P} ${PANEL} { background: var(--pg-ash) !important; }
+${P} ${PANEL} > [data-panel-header]::before { background: var(--pg-ash); }
+${P} [data-tree-group]:not([data-zone-pane='sessions']) > [data-panel-header] { background-color: var(--pg-ash); }
+
+/* Composer: alchemical chip sigils, bottom accent edge and monad Send / Stop / Talk / Queue circle. */
+${P} [data-slot=coding-status-folder]::before { content: '\u25B3 '; color: var(--pg-acc); font-family: var(--pg-serif); }
+${P} [data-testid=model-pill] > span:first-child::before { content: '\u2609 '; color: var(--pg-acc); font-family: var(--pg-serif); }
+${P} [data-testid=reasoning-pill] > span:first-child::before { content: '\u263D '; color: var(--pg-acc); font-family: var(--pg-serif); }
+${P} [data-redesigned-composer] [data-slot='composer-rich-input'] { --conversation-text-base-size: calc(0.875rem * var(--pg-type)); }
+${P} [data-slot=composer-surface] { border-color: #2a2a31; }
+${P} [data-slot=composer-root]:focus-within [data-slot=composer-surface] { border-color: var(--pg-acc-dim); box-shadow: 0 -14px 30px -18px color-mix(in srgb, var(--pg-acc) 55%, transparent); }
+${P} .portal-composer-edge { background: linear-gradient(to right, #000, var(--pg-acc-dim) 55%, var(--pg-acc)); }
+${P} [data-portal-composer] :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk, .portal-composer-queue) {
+  flex: none; width: var(--composer-control-size) !important; height: var(--composer-control-size) !important; min-width: 0; padding: 0; border-radius: 999px !important;
 }
-${P} [data-tree-group][data-pagan-zone='panel'] > [data-panel-header]::before { background: var(--pg-ash); }
-${P} [data-tree-group][data-pagan-zone='chat'] { background: #000; }
-${P} [data-tree-group][data-pagan-zone='chat'] > [data-panel-header] { background-color: var(--pg-ash); }
+${P} :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk, .portal-composer-queue) {
+  position: relative; background: transparent !important; color: var(--pg-acc) !important; box-shadow: inset 0 0 0 2px var(--pg-acc); filter: var(--pg-star);
+}
+${P} :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk, .portal-composer-queue) > svg { opacity: 0; }
+${P} :is(.portal-composer-send, .portal-composer-talk, .portal-composer-queue)::after { content: ''; position: absolute; inset: 26%; border-radius: 50%; background: var(--pg-acc); }
+${P} .portal-composer-stop::after { content: ''; position: absolute; inset: 32%; border-radius: 1px; background: var(--pg-acc); }
+${P} .portal-composer-queue ~ .portal-composer-stop { display: none; }
+
+/* Book-serif UI accents & Hermes's turns: tab title, Overview headings, HERMES label, Garamond prose. */
 ${P} .portal-overview :is(h1, h2, [class*=title]) { font-family: var(--pg-serif); }
-
-/* The open tab's title in the serif. */
 ${P} [data-zone-tabstrip] [data-slot=pane-tab][data-active=true] [data-slot=pane-tab-label] { font: 500 calc(15px * var(--pg-type))/1.1 var(--pg-serif); letter-spacing: 0.01em; }
-
-/* The whole conversation runs a size up for the serif (Desktop: thread/redesign.css, styles.css). */
 ${P} :is([data-slot='aui_thread-content'], [data-room-transcript]) {
   --conversation-text-base-size: calc(0.875rem * var(--pg-type));
   --conversation-tool-base-size: calc(0.75rem * var(--pg-type));
   --conversation-caption-base-size: calc(0.75rem * var(--pg-type));
 }
-${P} [data-redesigned-composer] [data-slot='composer-rich-input'] { --conversation-text-base-size: calc(0.875rem * var(--pg-type)); }
-
-/* Long prompts fold to five lines, SHOW ALL under them (the overlay measures them, remembers the ones
-   you open, and keeps the click on that line from opening Desktop's editor). */
-${P} [data-slot=aui_user-message-root][data-pagan-fold='closed'] [data-slot=aui_user-message-text] {
-  max-height: 5lh; overflow: hidden;
-  -webkit-mask-image: linear-gradient(#000 calc(100% - 1.6lh), transparent); mask-image: linear-gradient(#000 calc(100% - 1.6lh), transparent);
+${P} [data-slot=aui_user-message-text] { font-family: var(--pg-book); font-weight: 400; }
+${P} [data-slot=aui_response-group]::before {
+  content: 'Hermes'; display: block; margin: 2px 0 10px;
+  font: 600 15px/1 var(--pg-serif); letter-spacing: 0.34em; text-transform: uppercase; color: var(--pg-acc);
+  text-shadow: var(--pg-star-text);
 }
-${P} [data-slot=aui_user-message-root][data-pagan-fold] :has(> [data-slot=aui_user-message-text])::after {
-  content: 'Show all \\25BE'; display: block; padding-top: 8px; text-align: right; cursor: pointer;
-  font: 500 11px/1 var(--pg-caps); letter-spacing: 0.22em; text-transform: uppercase; color: var(--pg-acc);
-}
-${P} [data-slot=aui_user-message-root][data-pagan-fold='open'] :has(> [data-slot=aui_user-message-text])::after { content: 'Show less \\25B4'; }
-${P} [data-slot=aui_user-message-root][data-pagan-fold] :has(> [data-slot=aui_user-message-text]):hover::after { text-shadow: 0 0 10px ${glow(60)}; }
+${P} .aui-md { font-family: var(--pg-book); font-size: calc(var(--conversation-text-font-size) * 1.12); font-weight: 400; line-height: 1.55; color: #e6e2da; }
+${P} .aui-md ul { list-style: none; padding-left: 18px; }
+${P} .aui-md ul > li { position: relative; }
+${P} .aui-md ul > li::before { content: ''; position: absolute; left: -15px; top: 0.66em; width: 5px; height: 5px; background: var(--pg-acc); transform: rotate(45deg); filter: var(--pg-star); }
+${P} .aui-md code { font-size: 0.8em; color: #dfe6ea; background: #16161a; border-radius: 2px; }
 
-/* One continuous transcript: your prompt is never pinned over the reply, clamped or faded, and the
-   reply is never clipped under it (Desktop: store/prompt-pin.ts, thread/use-sticky-prompt-clip.ts). */
+/* Continuous transcript & bubbleless right-aligned user turns. */
 ${P} [data-slot=aui_user-message-root] { position: relative !important; top: auto !important; }
 ${P} .sticky-human-clamp { max-height: none !important; overflow: visible !important; cursor: auto; -webkit-mask-image: none !important; mask-image: none !important; }
 ${P} [data-sticky-prompt-clip] { clip-path: none !important; }
 ${P} [data-slot='aui_sticky-prompt-edge'] { display: none !important; }
-
-/* Your turns: no bubble, set right. */
-${P} [data-slot=aui_user-message-root] .composer-human-message {
-  background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding-inline: 0;
-}
+${P} [data-slot=aui_user-message-root] .composer-human-message { background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding-inline: 0; }
 ${P} [data-slot=aui_user-message-root] [data-slot=aui_user-message-text] { text-align: right; }
 
-/* His turns: HERMES, Garamond, gold lozenges, and the boxed capital on his first reply. */
-${P} [data-slot=aui_response-group]::before {
-  content: 'Hermes'; display: block; margin: 2px 0 10px;
-  font: 600 calc(13px * var(--pg-type))/1 var(--pg-serif); letter-spacing: 0.34em; text-transform: uppercase; color: var(--pg-acc); text-shadow: var(--pg-star-text);
-}
-${P} .aui-md { font-family: var(--pg-book); font-size: calc(var(--conversation-text-font-size) * 1.06); font-weight: 400; line-height: 1.55; color: #e6e2da; }
-${P} [data-slot=aui_user-message-text] { font-family: var(--pg-book); font-weight: 400; }
-${P} .aui-md ul { list-style: none; padding-left: 18px; }
-${P} .aui-md ul > li { position: relative; }
-${P} .aui-md ul > li::before { content: ''; position: absolute; left: -15px; top: 0.66em; width: 5px; height: 5px; background: var(--pg-acc); transform: rotate(45deg); }
-${P} .aui-md code { font-size: 0.8em; color: #dfe6ea; background: #16161a; border-radius: 2px; }
-${P} :nth-child(1 of [data-slot=aui_message-group]) .aui-md > p:first-child::first-letter {
-  float: left; margin: 4px 10px 0 0; padding: 6px 8px 3px; border: 1px solid var(--pg-acc-dim);
-  font: 500 3.2em/0.8 var(--pg-serif); color: var(--pg-acc); text-shadow: var(--pg-star-text);
+/* Spine of Light: static pure-CSS 1/3-2/3 split on wide viewports (zero JS loops, zero extra :has()). */
+@media (min-width: 960px) {
+  ${P} ${CHAT_OPEN} [data-slot=aui_thread-content] { position: relative; padding-top: 58px; }
+  ${P} ${CHAT_OPEN} [data-slot=aui_thread-content]::before {
+    content: ''; position: absolute; left: calc(var(--pg-pos) * (100% - 2rem) + 1rem); top: 50px; bottom: 24px;
+    width: 2px; margin-left: -1px; pointer-events: none; opacity: 0.82;
+    background: linear-gradient(var(--pg-acc), var(--pg-acc) calc(100% - 24px), transparent);
+  }
+  ${P} ${CHAT_OPEN} [data-slot=aui_thread-content]::after {
+    content: ''; position: absolute; left: calc(var(--pg-pos) * (100% - 2rem) + 1rem); top: 10px;
+    width: 64px; height: 42px; margin-left: -32px; pointer-events: none;
+    background: var(--pg-acc); opacity: 0.88;
+    -webkit-mask: var(--pg-crown) center / contain no-repeat; mask: var(--pg-crown) center / contain no-repeat;
+    filter: var(--pg-star);
+  }
+  ${P} [data-chat-surface][data-pagan-sending] [data-slot=aui_thread-content]::before,
+  ${P} [data-chat-surface][data-pagan-sending] [data-slot=aui_thread-content]::after { opacity: 0 !important; }
+  ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] {
+    padding-right: calc((1 - var(--pg-pos)) * 100% + 1rem + var(--pg-gap)) !important;
+  }
+  ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] [data-slot=aui_user-bubble-actions] { align-items: flex-end; }
+  ${P} ${CHAT_OPEN} [data-slot=aui_user-bubble-tail] {
+    inset: 0 0 auto auto !important; height: 20px; align-items: center; opacity: 1 !important;
+  }
+  ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message { overflow: visible; padding-top: 24px; }
+  ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message::after {
+    content: ''; position: absolute; right: calc(-1 * var(--pg-gap) - 4px); top: 6px; width: 8px; height: 8px; box-sizing: border-box;
+    border: 1.5px solid var(--pg-acc); border-radius: 50%; background: #000;
+  }
+  ${P} ${CHAT_OPEN} [data-slot=aui_response-group] {
+    position: relative; width: auto; max-width: none;
+    margin-left: calc(var(--pg-pos) * 100% + var(--pg-gap));
+  }
+  ${P} ${CHAT_OPEN} [data-slot=aui_response-group]::after {
+    content: ''; position: absolute; left: calc(-1 * var(--pg-gap) - 5px); top: 3px; width: 9px; height: 9px;
+    background: var(--pg-acc); transform: rotate(45deg); filter: var(--pg-star);
+  }
+  ${P} ${CHAT_OPEN} [data-slot=tool-approval-stack] {
+    position: relative; z-index: 3; width: min(400px, 92%); max-width: none;
+    margin-left: clamp(0px, calc(var(--pg-pos) * 100% - min(200px, 46%)), calc(100% - min(400px, 92%)));
+  }
 }
 
-/* Work: thinking in serif italics, steps on a hairline spine, the finished trail as a pill. */
-${P} [data-slot=aui_thinking-disclosure] [data-slot=disclosure-row-toggle] > span > span > span:first-child {
-  flex: none; overflow: visible; padding-right: 2px;
-  font: italic 400 calc(var(--conversation-tool-font-size) * 1.18) var(--pg-serif); color: #a39f96;
-}
-${P} [data-slot=tool-block][data-tool-row] { position: relative; padding-left: 22px; }
-${P} [data-slot=tool-block][data-tool-row]::before { content: ''; position: absolute; left: 6px; top: 0; bottom: 0; width: 1px; background: #2a2a31; }
-${P} [data-slot=tool-block][data-tool-row]::after {
-  content: '\u2713'; position: absolute; left: 0; top: calc(var(--conversation-line-height, 1.5em) / 2 - 7px); width: 13px; height: 13px;
-  border: 1px solid var(--pg-acc-dim); border-radius: 50%; background: #000; color: var(--pg-acc); font: 8px/12px var(--portal-font-body); text-align: center;
-}
-${P} [data-slot=tool-block][data-tool-row]${RUNNING}::after {
-  content: ''; border-color: var(--pg-acc); background: radial-gradient(circle, var(--pg-acc) 0 2.5px, #000 3px);
-  animation: pagan-pulse 1.2s ease-in-out infinite;
-}
-${P} [data-slot=tool-block][data-tool-row] [data-slot=tool-glyph] { display: none; }
-${P} [data-slot=tool-block][data-tool-row]${RUNNING} [data-slot=tool-title] > span {
-  /* Steady ink: a sheen sweeping the text repainted it every frame, and an animation the compositor
-     can't run alone keeps the whole window drawing on the main thread while he works. */
-  font: italic 400 calc(var(--conversation-tool-font-size) * 1.2) var(--pg-serif);
-  color: #ece9e2; mask-image: none !important;
-}
-${P} [data-slot=tool-duration], ${P} [data-slot=activity-timer] { font-family: var(--dt-font-mono); }
-${P} [data-slot=aui_turn-work-summary] [data-slot=disclosure-row-toggle] {
-  border: 1px solid var(--pg-acc-dim); border-radius: 999px; padding: 2px 10px;
-  font: 500 10px/1.6 var(--pg-caps); letter-spacing: 0.14em; text-transform: uppercase;
-}
-
-/* Approval: a breathing accent edge, the caduceus seal, spaced-capital choices (Desktop's own choices). */
-${P} [data-slot=tool-approval-stack]:has([data-slot=tool-approval-card]) { margin-top: 18px; }
-${P} [data-slot=tool-approval-stack] [data-slot=card-stack] > * {
-  overflow: visible; border-radius: 2px; border-color: var(--pg-acc) !important; background: #030303;
-  animation: pagan-breathe 3.4s ease-in-out infinite;
-}
+/* Tool approval card: caduceus medallion crest, serif header, caps buttons. */
+${P} [data-slot=tool-approval-stack] [data-slot=card-stack] > * { margin-top: 18px; overflow: visible; border-radius: 2px; border-color: var(--pg-acc) !important; background: #030303; }
 ${P} [data-slot=tool-approval-card] { position: relative; padding-top: 16px; }
-${P} [data-slot=tool-approval-card]::before {
-  content: ''; position: absolute; left: 50%; top: -18px; width: 34px; height: 34px; transform: translateX(-50%);
-  border: 1px solid var(--pg-acc); border-radius: 50%; background: #000; box-shadow: 0 0 0 4px #000;
-}
-${P} [data-slot=tool-approval-card]::after {
-  content: ''; position: absolute; left: 50%; top: -12px; width: 22px; height: 22px; transform: translateX(-50%);
-  background: var(--pg-acc); -webkit-mask: var(--pg-caduceus) center / contain no-repeat; mask: var(--pg-caduceus) center / contain no-repeat;
-}
+${P} [data-slot=tool-approval-card]::before { content: ''; position: absolute; left: 50%; top: -18px; width: 34px; height: 34px; transform: translateX(-50%); border: 1px solid var(--pg-acc); border-radius: 50%; background: #000; box-shadow: 0 0 0 4px #000; }
+${P} [data-slot=tool-approval-card]::after { content: ''; position: absolute; left: 50%; top: -12px; width: 22px; height: 22px; transform: translateX(-50%); background: var(--pg-acc); -webkit-mask: var(--pg-caduceus) center / contain no-repeat; mask: var(--pg-caduceus) center / contain no-repeat; }
 ${P} [data-slot=tool-approval-card] > div:first-child { justify-content: center; font: 500 18px/1 var(--pg-serif); letter-spacing: 0.02em; color: #ece9e2; }
 ${P} [data-slot=tool-approval-card] > div:first-child svg { display: none; }
 ${P} [data-slot=tool-approval-card] pre, ${P} [data-slot=tool-approval-target] { text-align: center; color: #dfe6ea; }
@@ -2408,168 +1875,127 @@ ${P} [data-slot=tool-approval-actions] { justify-content: center; gap: 8px; padd
 ${P} [data-slot=tool-approval-actions] [data-slot=button] { border-radius: 2px; padding: 8px 12px; font: 500 10px/1 var(--pg-caps); letter-spacing: 0.16em; text-transform: uppercase; }
 ${P} [data-slot=tool-approval-actions] [data-slot=button][data-variant=default] { background: var(--pg-acc); color: var(--pg-on-acc); }
 
-/* Composer: sigils on the chips, the focus glow toward Hermes, Send / Stop / Talk as the monad. */
-${P} [data-slot=coding-status-folder]::before { content: '\u25B3 '; color: var(--pg-acc); font-family: var(--pg-serif); }
-${P} [data-testid=model-pill] > span:first-child::before { content: '\u2609 '; color: var(--pg-acc); font-family: var(--pg-serif); }
-${P} [data-testid=reasoning-pill] > span:first-child::before { content: '\u263D '; color: var(--pg-acc); font-family: var(--pg-serif); }
-${P} [data-slot=composer-surface] { border-color: #2a2a31; }
-/* The edge under the command bar: black into the accent (Desktop paints blue, red, yellow). */
-${P} .portal-composer-edge { background: linear-gradient(to right, #000, var(--pg-acc-dim) 55%, var(--pg-acc)); }
-${P} [data-slot=composer-root]:focus-within [data-slot=composer-surface] { border-color: var(--pg-acc-dim); box-shadow: 0 -14px 30px -18px ${glow(55)}; }
-/* While he works and you've written something, the main button queues it (Desktop's Queue
-   message): it takes the send button's place and look, and Stop returns once the box is empty. */
-${P} [data-slot=composer-root]:has(.portal-composer-queue) .portal-composer-stop { display: none; }
-/* One circle for every state: Send, Talk, Stop and Queue share Desktop's control size exactly; only
-   the mark inside changes (a dot to send or queue, a square to stop). */
-${P} [data-portal-composer] :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk, .portal-composer-queue) {
-  flex: none; width: var(--composer-control-size) !important; height: var(--composer-control-size) !important; min-width: 0; padding: 0; border-radius: 999px !important;
-}
-${P} .portal-composer-queue::after { content: ''; position: absolute; inset: 26%; border-radius: 50%; background: var(--pg-acc); }
-${P} :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk, .portal-composer-queue) {
-  position: relative; background: transparent !important; color: var(--pg-acc) !important; box-shadow: inset 0 0 0 2px var(--pg-acc); filter: var(--pg-star);
-}
-${P} :is(.portal-composer-send, .portal-composer-stop, .portal-composer-talk, .portal-composer-queue) > svg { opacity: 0; }
-${P} :is(.portal-composer-send, .portal-composer-talk)::after { content: ''; position: absolute; inset: 26%; border-radius: 50%; background: var(--pg-acc); }
-${P} .portal-composer-stop::after { content: ''; position: absolute; inset: 32%; border-radius: 1px; background: var(--pg-acc); }
+/* Work trail: italic serif thinking row, timeline rail & check nodes, mono timers, caps summary pill. */
+${P} [data-slot=aui_thinking-disclosure] [data-slot=disclosure-row-toggle] > span > span > span:first-child { flex: none; overflow: visible; padding-right: 2px; font: italic 400 calc(var(--conversation-tool-font-size) * 1.18) var(--pg-serif); color: #a39f96; }
+${P} [data-slot=tool-block][data-tool-row] { position: relative; padding-left: 22px; }
+${P} [data-slot=tool-block][data-tool-row]::before { content: ''; position: absolute; left: 6px; top: 0; bottom: 0; width: 1px; background: #2a2a31; }
+${P} [data-slot=tool-block][data-tool-row]::after { content: '\u2713'; position: absolute; left: 0; top: calc(var(--conversation-line-height, 1.5em) / 2 - 7px); width: 13px; height: 13px; border: 1px solid var(--pg-acc-dim); border-radius: 50%; background: #000; color: var(--pg-acc); font: 8px/12px var(--portal-font-body); text-align: center; }
+${P} [data-slot=tool-block][data-tool-row] [data-slot=tool-glyph] { display: none; }
+${P} [data-slot=tool-duration], ${P} [data-slot=activity-timer] { font-family: var(--dt-font-mono); }
+${P} [data-slot=aui_turn-work-summary] [data-slot=disclosure-row-toggle] { border: 1px solid var(--pg-acc-dim); border-radius: 999px; padding: 2px 10px; font: 500 10px/1.6 var(--pg-caps); letter-spacing: 0.14em; text-transform: uppercase; }
 
-/* New chat: \u263F and a Hermetic principle (a fresh one each new chat, --pg-principle from the overlay)
-   painted above the centred composer on every landing. Desktop prints its own greeting only for
-   newcomers; that one is hidden, and its check-in card still wins when due. */
+/* Chat transcript scrollbar: ribbon-bookmark thumb scoped strictly to the thread viewport. */
+${P} [data-slot=aui_thread-viewport] { scrollbar-width: auto; scrollbar-color: auto; }
+${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar { width: 12px; height: 12px; }
+${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-track, ${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-corner { background: transparent; }
+${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-thumb {
+  border: 0; border-radius: 0; padding: 0 2px; background-origin: content-box; background-clip: content-box;
+  background:
+    linear-gradient(to bottom right, var(--pg-acc) 50%, transparent 50%) left bottom / 50% 7px no-repeat,
+    linear-gradient(to bottom left, var(--pg-acc) 50%, transparent 50%) right bottom / 50% 7px no-repeat,
+    linear-gradient(var(--pg-acc), var(--pg-acc)) center top / 100% calc(100% - 7px) no-repeat;
+}
+
+/* New chat landing: dead-center crown seat, hide Desktop's newcomer greeting, reserve crown space for #pagan-orrery, show principle. */
+${P} ${DOCK2} { padding-top: min(230px, 26vh); }
 ${P} [data-chat-landing='true'] .discovery-landing-greeting[data-moment] { display: none; }
-${P} ${DOCK3}::before, ${P} ${DOCK3}::after {
+${P} ${DOCK2}::before, ${P} ${DOCK2}::after {
   position: static; inset: auto; z-index: auto; display: block; height: auto; background: none;
   -webkit-mask-image: none; mask-image: none; text-align: center; pointer-events: none;
 }
-/* The caduceus crown stands here: the overlay draws it (the same node that heads the staff in a
-   conversation, so New chat and Send can carry it between the two); this only keeps its room. */
-${P} ${DOCK3}::before {
+${P} ${DOCK2}::before {
   content: ''; order: -2; width: 120px; height: 80px; margin: 0 auto 12px;
 }
-${P} ${DOCK3}::after {
+${P} ${DOCK2}::after {
   content: var(--pg-principle, 'As above, so below; as below, so above.'); order: -1;
   box-sizing: border-box; width: 100%; max-width: 620px; margin: 0 auto 26px; padding: 0 24px;
   font: italic 400 31px/1.25 var(--pg-serif); letter-spacing: 0.005em; color: #ece9e2; text-wrap: balance;
   text-shadow: 0 1px 0 rgba(255, 255, 255, 0.04), 0 -1px 0 rgba(0, 0, 0, 0.9);
   animation: pagan-greet 0.9s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-${P} ${DOCK3}:has(> .discovery-landing-greeting:not([data-moment]))::before,
-${P} ${DOCK3}:has(> .discovery-landing-greeting:not([data-moment]))::after { content: none; }
+${P} ${DOCK2}:has(> .discovery-landing-greeting:not([data-moment]))::before,
+${P} ${DOCK2}:has(> .discovery-landing-greeting:not([data-moment]))::after { content: none; }
 
-${P} [data-slot=portal-status-bar] { background: #000; }
-
-@keyframes pagan-pulse { 50% { opacity: 0.4; } }
-@keyframes pagan-ribbon-breathe { 50% { opacity: 0.4; } }
-@keyframes pagan-ribbon-flash { 50% { opacity: 0; } }
-@keyframes pagan-breathe { 50% { box-shadow: 0 0 0 1px ${glow(25)}, 0 0 30px -6px ${glow(45)}; } }
 @keyframes pagan-greet { from { opacity: 0; transform: translateY(10px); filter: blur(3px); } }
-@keyframes pagan-glow { 50% { text-shadow: 0 0 22px ${glow(35)}; } }
-`;
-var STAFF_LAYOUT = `
-/* Room under the crown, which stands inside the chat at the head of the staff. */
-${P} ${STAFF} [data-slot=aui_thread-content] { padding-top: 52px; }
-${P} ${STAFF} [data-slot=aui_user-message-root] {
-  padding-right: calc((1 - var(--pg-pos)) * (100% - 2rem) + 2rem + var(--pg-gap)) !important;
+
+/* New chat entrance: Space-style Horizontal Close -> Open Aperture mounted in [data-tree-group] (fallback [data-chat-surface]). */
+${P} #pagan-aperture {
+  position: absolute; inset: 0; z-index: 9999; pointer-events: none; overflow: hidden; contain: strict;
 }
-${P} ${STAFF} [data-slot=aui_user-message-root] [data-slot=aui_user-bubble-actions] { align-items: flex-end; }
-${P} ${STAFF} [data-slot=aui_user-message-root] .composer-human-message { overflow: visible; }
-${P} ${STAFF} [data-slot=aui_user-message-root] .composer-human-message::after {
-  content: ''; position: absolute; right: calc(-1 * var(--pg-gap) - 4px); top: 0; width: 7px; height: 7px;
-  border: 1.5px solid var(--pg-acc); border-radius: 50%; background: #000;
+${P} #pagan-aperture :is(.pg-ap-top, .pg-ap-bottom) {
+  position: absolute; left: 0; right: 0; height: 50%; background: #000; will-change: transform;
 }
-${P} ${STAFF} [data-slot=aui_response-group] {
-  position: relative; width: auto; max-width: none; margin-left: calc(var(--pg-pos) * 100% + var(--pg-gap));
+${P} #pagan-aperture .pg-ap-top { top: 0; }
+${P} #pagan-aperture .pg-ap-bottom { bottom: 0; }
+${P} #pagan-aperture :is(.pg-ap-top, .pg-ap-bottom)::after {
+  content: ''; position: absolute; left: 0; right: 0; height: 1px;
+  background: linear-gradient(to right, transparent, color-mix(in srgb, var(--pg-acc) 75%, transparent) 22%, var(--pg-acc) 50%, color-mix(in srgb, var(--pg-acc) 75%, transparent) 78%, transparent);
 }
-${P} ${STAFF} [data-slot=aui_response-group]::after {
-  content: ''; position: absolute; left: calc(-1 * var(--pg-gap) - 5px); top: 3px; width: 9px; height: 9px;
-  background: var(--pg-acc); transform: rotate(45deg); filter: var(--pg-star);
+${P} #pagan-aperture .pg-ap-top::after { bottom: 0; }
+${P} #pagan-aperture .pg-ap-bottom::after { top: 0; }
+${P} #pagan-aperture .pg-ap-h {
+  position: absolute; top: 50%; left: 0; right: 0; height: 2px; margin-top: -1px;
+  background: linear-gradient(to right, transparent, var(--pg-acc) 22%, var(--pg-acc) 78%, transparent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--pg-acc) 65%, transparent);
+  transform-origin: center; will-change: transform, opacity;
 }
-/* The approval card straddles the staff, its seal on the line. */
-${P} ${STAFF} [data-slot=tool-approval-stack]:has([data-slot=tool-approval-card]) {
-  position: relative; z-index: 3; width: min(400px, 92%); max-width: none;
-  margin-left: clamp(0px, calc(var(--pg-pos) * 100% - var(--pg-gap) - min(200px, 46%)), calc(100% - min(400px, 92%)));
+${P} #pagan-aperture[data-phase='sweep'] .pg-ap-top { animation: pg-ap-top-sweep 1.05s both; }
+${P} #pagan-aperture[data-phase='sweep'] .pg-ap-bottom { animation: pg-ap-bottom-sweep 1.05s both; }
+${P} #pagan-aperture[data-phase='sweep'] .pg-ap-h { animation: pg-ap-beam-sweep 1.05s cubic-bezier(0.22, 1, 0.36, 1) both; }
+${P} #pagan-aperture[data-phase='open'] .pg-ap-top { animation: pg-ap-top-open 0.68s cubic-bezier(0.75, 0, 0.2, 1) 0.24s both; }
+${P} #pagan-aperture[data-phase='open'] .pg-ap-bottom { animation: pg-ap-bottom-open 0.68s cubic-bezier(0.75, 0, 0.2, 1) 0.24s both; }
+${P} #pagan-aperture[data-phase='open'] .pg-ap-h { animation: pg-ap-beam-open 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@keyframes pg-ap-top-sweep {
+  0% { transform: translateY(-100%); animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  22% { transform: translateY(0); }
+  38% { transform: translateY(0); animation-timing-function: cubic-bezier(0.75, 0, 0.2, 1); }
+  100% { transform: translateY(-100%); }
+}
+@keyframes pg-ap-bottom-sweep {
+  0% { transform: translateY(100%); animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1); }
+  22% { transform: translateY(0); }
+  38% { transform: translateY(0); animation-timing-function: cubic-bezier(0.75, 0, 0.2, 1); }
+  100% { transform: translateY(100%); }
+}
+@keyframes pg-ap-beam-sweep {
+  0%, 18% { opacity: 0; transform: scaleX(0); }
+  34% { opacity: 1; transform: scaleX(1); }
+  52%, 100% { opacity: 0; transform: scaleX(1); }
+}
+@keyframes pg-ap-top-open {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(-100%); }
+}
+@keyframes pg-ap-bottom-open {
+  0% { transform: translateY(0); }
+  100% { transform: translateY(100%); }
+}
+@keyframes pg-ap-beam-open {
+  0% { opacity: 0; transform: scaleX(0); }
+  55% { opacity: 1; transform: scaleX(1); }
+  100% { opacity: 0; transform: scaleX(1); }
 }
 
-/* While he works, the presence (drawn by the overlay) takes the head of his live reply. */
-${P} [data-chat-surface][data-pagan-live] :nth-last-child(1 of [data-slot=aui_message-group]) [data-slot=aui_response-group] { padding-top: 66px; }
-${P} [data-chat-surface][data-pagan-live] :nth-last-child(1 of [data-slot=aui_message-group]) [data-slot=aui_response-group]::before,
-${P} [data-chat-surface][data-pagan-live] :nth-last-child(1 of [data-slot=aui_message-group]) [data-slot=aui_response-group]::after { display: none; }
-
-/* Motion off (plugin setting or the system's reduced motion): Pagan's own animations hold still.
-   Desktop's spinners are left alone. */
+/* Motion opt-outs (plugin setting or system reduced motion). */
 ${STILL(`${P}[data-pagan-motion='off']`)}
 @media (prefers-reduced-motion: reduce) {
 ${STILL(P)}
 }
 `;
-var F = `${P} #pagan-fx`;
-var FX = `
-${F} { position: absolute; inset: 0; z-index: 40; overflow: hidden; pointer-events: none; }
-${F} i, ${F} b, ${F} button { position: absolute; display: block; }
-${F} [hidden] { display: none !important; }
-${F} button { margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; pointer-events: auto; }
-${F} button:focus-visible { outline: 1px dashed var(--pg-acc); outline-offset: 3px; }
-${F} .staff { width: 2px; margin-left: -1px; background: var(--pg-acc); opacity: 0.85; filter: var(--pg-star); }
-${F} .flow { width: 4px; margin-left: -2px; height: 120px; background: linear-gradient(transparent, #fff, transparent); opacity: 0; }
-${F}[data-busy] .flow { animation: pagan-flow 2.4s linear infinite; will-change: transform, opacity; }
-${F} .foot { width: 13px; height: 13px; margin: -6px 0 0 -6.5px; border: 2px solid var(--pg-acc); border-radius: 50%; background: #000; }
-${F} .grab { width: 14px; margin-left: -7px; cursor: col-resize; }
-${F} .crown { width: 64px; height: 42px; margin-left: -32px; color: var(--pg-acc); filter: var(--pg-star); }
-${F} .crown svg { display: block; width: 100%; height: 100%; overflow: visible; }
-/* Steady subtle halo on landing (no infinite animation). */
-${F}[data-landing] .crown { pointer-events: none; }
-${F} .crown::before {
-  content: ''; position: absolute; inset: -18% -8%; z-index: -1; pointer-events: none; opacity: 0;
-  background: radial-gradient(closest-side, ${glow(32)}, transparent);
-}
-${F}[data-landing] .crown::before { opacity: 0.55; }
-${F} .presence { display: flex; align-items: center; gap: 14px; position: absolute; }
-${F} .presence[hidden] { display: none; }
-${F} .ouro { position: relative; flex: none; width: 42px; height: 42px; color: var(--pg-acc); filter: var(--pg-star); }
-${F} .ouro svg { position: absolute; inset: 0; display: block; width: 42px; height: 42px; will-change: transform; }
-${F} .ouro .spin { animation: pagan-spin 7s linear infinite; }
-${F} .ouro .scales { animation: pagan-spin 11s linear infinite reverse; }
-${F}[data-blocked] .ouro .spin, ${F}[data-blocked] .ouro .scales { animation-play-state: paused; }
-${F}[data-blocked] .ouro { filter: drop-shadow(0 0 8px ${glow(80)}); }
-${F} .who { display: flex; align-items: baseline; gap: 8px; color: #86827a; font: 12px/1 var(--portal-font-body); }
-${F} .who .name { font: 500 14px/1 var(--pg-serif); letter-spacing: 0.34em; text-transform: uppercase; color: var(--pg-acc); text-shadow: var(--pg-star-text); }
-${F} .who .time { font-family: var(--dt-font-mono); }
-${F} .act { position: relative; height: 26px; min-width: 360px; margin-top: 6px; overflow: hidden; }
-${F} .act span {
-  position: absolute; left: 0; top: 0; white-space: nowrap; font: italic 400 21px/1.2 var(--pg-serif);
-  color: #ece9e2;
-}
-${F}[data-blocked] .act span { background: none; color: var(--pg-acc); }
-${F} .edge { height: 2px; width: 80px; background: linear-gradient(90deg, transparent, #fff, transparent); filter: drop-shadow(0 0 6px var(--pg-acc)); }
-${F} .spark, ${F} .bead { width: 9px; height: 9px; margin: -4.5px 0 0 -4.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 12px 3px ${glow(95)}; }
-${F} .trail { width: 2px; margin-left: -1px; background: linear-gradient(to bottom, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.95)); filter: drop-shadow(0 0 4px var(--pg-acc)); transform-origin: bottom; }
-${F} .ping { width: 12px; height: 12px; margin: -6px 0 0 -6px; border: 1.5px solid var(--pg-acc); border-radius: 50%; }
-${F} .ghost { white-space: pre-wrap; color: #ece9e2; }
-${F} .old { overflow: hidden; }
-${F} .axis { width: 2px; margin-left: -1px; background: linear-gradient(#fff, var(--pg-acc) 30%); filter: drop-shadow(0 0 6px var(--pg-acc)); transform-origin: top; }
-${F} .prin { box-sizing: border-box; padding: 0 24px; text-align: center; font: italic 400 31px/1.25 var(--pg-serif); color: #ece9e2; text-wrap: balance; }
-${F} .presence.ghosted { pointer-events: none; }
-@keyframes pagan-flow { 0% { opacity: 0; transform: translateY(0); } 15%, 85% { opacity: 0.9; } 100% { opacity: 0; transform: translateY(var(--pg-fall, 500px)); } }
-@keyframes pagan-spin { to { transform: rotate(360deg); } }
-`;
 var L = `${P}[data-pagan-mode='light']`;
 var RAIL = `[data-slot=global-nav].portal-rail`;
-var CHAT = `[data-tree-group][data-pagan-zone='chat']`;
+var SESSIONS = `[data-tree-group][data-zone-pane='sessions']`;
+var HEADER = `[data-panel-header]`;
 var INK = "#181510";
 var RULE = "#e2ded6";
-var SESSIONS = `[data-tree-group][data-zone-pane='sessions']`;
-var PANEL = `[data-tree-group][data-pagan-zone='panel']`;
-var HEADER = `${CHAT} > [data-panel-header]`;
 var LIGHT = `
-/* Desktop's own light tokens everywhere (menus, dialogs, Settings too), then Pagan's paper accents. */
 ${L} body {${LIGHT_VARS}
   --portal-shadow-floating: 0 1px 2px rgba(24, 21, 16, 0.06), 0 6px 18px rgba(24, 21, 16, 0.08);
   --portal-shadow-composer: 0 6px 22px rgba(24, 21, 16, 0.08);
-  /* The marble shows through the list's own fills. */
   --portal-sidebar-background: transparent;
   --portal-sidebar-panel-background: transparent;
   --portal-page-sidebar-background: transparent;
-  /* The accent at ink depth so it reads on paper: antique gold goes bronze, quicksilver goes pewter.
-     Starlight is a glow for the dark; on paper it would only blur. */
+  /* Ink-depth accent on paper: antique gold -> bronze, quicksilver -> pewter. */
   --pg-acc: oklch(from var(--theme-primary) 0.52 calc(c * 1.15) h);
   --pg-acc-dim: oklch(from var(--theme-primary) 0.8 calc(c * 0.8) h);
   --pg-star: none;
@@ -2577,54 +2003,42 @@ ${L} body {${LIGHT_VARS}
   color: ${INK};
 }
 ${L}, ${L} body, ${L} [data-contrib-shell] { background: #fff !important; }
-${L} ${RAIL}, ${L} ${CHAT}, ${L} [data-slot=portal-status-bar] { background: #fff; }
+${L} ${RAIL}, ${L} [data-chat-surface], ${L} [data-slot=portal-status-bar] { background: #fff; }
 ${L} [data-slot=portal-status-bar] { color: #4a453c; border-top: 1px solid ${RULE}; }
-/* Marble behind the list, the panel and the tab header. */
 ${L} :is(${SESSIONS}, ${PANEL}, ${HEADER}) {
   background: #f1efea url("${MARBLE_URL}") center / cover !important;
 }
 ${L} ${PANEL} > [data-panel-header]::before { background: transparent; }
 ${L} :is(${SESSIONS}, ${PANEL}) { box-shadow: inset 0 0 0 1px rgba(24, 21, 16, 0.05); }
-
+${L} .portal-sidebar-wordmark { color: #6f6a60; }
 ${L} ${RAIL} .portal-nav-row[aria-current=page] { background: #f4f2ed; color: ${INK}; box-shadow: inset 0 0 0 1px var(--pg-acc-dim); }
 ${L} [data-slot=rail-divider] { border-color: ${RULE}; }
-${L} .portal-sidebar-wordmark { color: #6f6a60; }
-${L} .portal-agent-projects + .portal-session-list:has([data-slot=row-button])::before {
-  color: #6f6a60; background-image: linear-gradient(${RULE}, ${RULE});
-}
-${L} ${CHAT} ${DOCK3}::after { color: ${INK}; text-shadow: none; }
+${L} ${DOCK2}::after { color: ${INK}; text-shadow: none; }
+${L} #pagan-aperture :is(.pg-ap-top, .pg-ap-bottom) { background: #fff; }
 ${L} [data-slot=composer-surface] { border-color: ${RULE}; }
 ${L} .portal-composer-edge { background: linear-gradient(to right, #fff, var(--pg-acc-dim) 55%, var(--pg-acc)); }
-${L} [data-slot=tool-block][data-tool-row]::before { background: ${RULE}; }
-${L} [data-slot=tool-block][data-tool-row]::after { background: #fff; }
-${L} [data-slot=tool-block][data-tool-row]${RUNNING}::after { background: radial-gradient(circle, var(--pg-acc) 0 2.5px, #fff 3px); }
-${L} [data-slot=tool-block][data-tool-row]${RUNNING} [data-slot=tool-title] > span,
-${L} #pagan-fx .act span { color: ${INK}; }
-${L} [data-slot=tool-approval-stack] [data-slot=card-stack] > * { background: #faf8f3; }
-${L} [data-slot=tool-approval-card]::before { background: #fff; box-shadow: 0 0 0 4px #fff; }
-${L} [data-slot=aui_user-message-root] .composer-human-message::after { background: #fff; }
-${L} #pagan-fx :is(.prin, .ghost, .gw) { color: ${INK}; }
-${L} #pagan-fx .foot { background: #fff; }
-${L} #pagan-fx .who { color: #6f6a60; }
 ${L} .aui-md { color: #2a261f; }
 ${L} .aui-md code { color: ${INK}; background: #f1eee7; }
-${L} [data-slot=tool-approval-card] > div:first-child { color: ${INK}; }
-${L} :is([data-slot=tool-approval-card] pre, [data-slot=tool-approval-target]) { color: #2a261f; }
+${L} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message::after { background: #fff; }
+${L} [data-slot=tool-block][data-tool-row]::before { background: ${RULE}; }
+${L} [data-slot=tool-block][data-tool-row]::after { background: #fff; }
 ${L} [data-slot=tool-block] [data-slot=tool-title] { color: #6f6a60; }
 ${L} [data-slot=aui_thinking-disclosure] [data-slot=disclosure-row-toggle] > span > span > span:first-child { color: #6f6a60; }
+${L} [data-slot=tool-approval-stack] [data-slot=card-stack] > * { background: #faf8f3; }
+${L} [data-slot=tool-approval-card]::before { background: #fff; box-shadow: 0 0 0 4px #fff; }
+${L} [data-slot=tool-approval-card] > div:first-child { color: ${INK}; }
+${L} :is([data-slot=tool-approval-card] pre, [data-slot=tool-approval-target]) { color: #2a261f; }
 `;
 var PAGAN_CUSTOM_CSS = `/* Pagan for Hermes Desktop */
 ${TOKENS}
 ${RESTYLE}
-${STAFF_LAYOUT}
-${FX}
 ${LIGHT}`;
 function buildPaganTheme(choice) {
   const { light, dark } = accentsFor(choice);
   return {
     name: THEME_NAME,
     label: PLUGIN_LABEL,
-    description: "Mercury\u2019s Pagan skin: true black, antique gold or quicksilver, Garamond and Cinzel, the staff and the ouroboros",
+    description: "Mercury\u2019s Pagan skin: true black, antique gold or quicksilver, Cormorant Garamond & Cinzel, and the New Chat Astrolabe",
     colors: buildColors(light, "light"),
     darkColors: buildColors(dark),
     typography: PAGAN_TYPOGRAPHY,
@@ -2805,18 +2219,9 @@ function PaganControls() {
     /* @__PURE__ */ jsx(
       Toggle,
       {
-        hint: "Your turns left of a line, his right. Drag it to move; click the crown to re-centre. Steps aside in panes under 900px.",
-        k: "staff",
-        label: "The staff"
-      }
-    ),
-    /* @__PURE__ */ jsx(Toggle, { hint: "The ouroboros, a running clock and what he is doing, while he works.", k: "presence", label: "Presence" }),
-    /* @__PURE__ */ jsx(
-      Toggle,
-      {
-        hint: "Send\u2019s light, the seam on New chat, the reply\u2019s landing. Off also follows your system\u2019s reduced motion.",
+        hint: "Gentle New Chat Astrolabe fade-in and Send fade-out transitions. Off also follows your system\u2019s reduced motion.",
         k: "motion",
-        label: "Quicksilver motion"
+        label: "Motion"
       }
     )
   ] });
@@ -2878,24 +2283,6 @@ function paletteCommands() {
   const commands = [
     { id: "pagan.apply", label: "Pagan: Apply theme", keywords: ["pagan", "theme", "gold", "black", "mercury"], run: apply },
     {
-      id: "pagan.toggle-chats",
-      label: "Pagan: Fold or unfold the Chats section",
-      keywords: ["pagan", "chats", "sidebar", "collapse", "expand", "fold"],
-      run: () => updatePrefs({ chatsFolded: !getPrefs().chatsFolded })
-    },
-    {
-      id: "pagan.toggle-staff",
-      label: "Pagan: Toggle the staff",
-      keywords: ["pagan", "staff", "columns", "layout"],
-      run: () => updatePrefs({ staff: !getPrefs().staff })
-    },
-    {
-      id: "pagan.recentre-staff",
-      label: "Pagan: Re-centre the staff",
-      keywords: ["pagan", "staff", "centre", "center", "reset"],
-      run: () => updatePrefs({ staffPos: 0.5, staff: true })
-    },
-    {
       id: "pagan.cycle-accent",
       label: "Pagan: Switch accent (Sun, Gold, Silver)",
       keywords: ["pagan", "accent", "gold", "silver", "quicksilver", "sun", "sunrise", "sunset", "day", "night", "lock"],
@@ -2910,7 +2297,7 @@ function paletteCommands() {
 var plugin = {
   id: PLUGIN_ID,
   name: PLUGIN_LABEL,
-  description: "Mercury\u2019s Pagan skin for Hermes Desktop: true black with antique gold or quicksilver, Garamond and Cinzel, the staff, the ouroboros presence, and Quicksilver motion.",
+  description: "Mercury\u2019s Pagan skin for Hermes Desktop: true black with antique gold or quicksilver, Cormorant Garamond & Cinzel, and the New Chat Astrolabe.",
   register(ctx) {
     bindPrefsStorage(ctx.storage);
     bindDaylightStorage(ctx.storage);
@@ -2937,11 +2324,12 @@ var plugin = {
       syncTheme();
     });
     const offDaylight = subscribeDaylight(syncTheme);
-    ctx.setInterval(() => {
+    const offSunTimer = ctx.setInterval(() => {
       locate();
       syncTheme();
     }, 6e4);
     ctx.onDispose(() => {
+      offSunTimer();
       offPrefs();
       offDaylight();
       disposeTheme?.();
@@ -2962,13 +2350,18 @@ var plugin = {
 };
 var plugin_default = plugin;
 export {
+  ACCEL,
   BODIES,
+  GLIDE,
   PAGAN_CUSTOM_CSS,
+  SETTLE,
   accentsFor,
+  buildAstrolabeSvg,
   buildPaganTheme,
   chooseHost,
   clampStaff,
   clock,
+  computeRookMove,
   plugin_default as default,
   estimateFromZone,
   isExplicitNewChatTarget,

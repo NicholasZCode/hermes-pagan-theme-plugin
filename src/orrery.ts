@@ -1,29 +1,74 @@
 import { host, type PluginContext } from '@hermes/plugin-sdk'
-import { clamp01, isPaganThemeName, JEWEL_Y, rgbOf } from './logic'
+import {
+  AXIS,
+  clamp01,
+  isPaganThemeName,
+  JEWEL_Y,
+  LANDING_CROWN,
+  rgbOf,
+  rookLegs,
+  STAFF_CROWN
+} from './logic'
+import { isExplicitNewChatTarget } from './overlay'
 import { getPrefs, subscribePrefs } from './prefs'
 
 /*
- * Static "Astrolabe Ring" SVG backdrop for the new-chat landing.
+ * Static "Astrolabe Ring + Caduceus Crown" SVG backdrop for the New Chat landing ONLY,
+ * paired with a CSS Space-style horizontal Close -> Open Aperture on New Chat and one-shot
+ * WAAPI Axis choreography on First-Send from New Chat.
  *
- * Mounted inside the landing chat surface (`relative isolate overflow-hidden`) at z-index -1 so it
- * clips to that pane and paints behind Desktop's composer. Drawn once per geometry/theme change
- * with zero ongoing animation loops or per-keystroke work.
+ * Mounted inside the landing `[data-chat-surface][data-chat-landing='true']` at z-index -1 with
+ * `contain:strict` so it clips to that pane and paints behind Desktop's composer. Drawn once per
+ * geometry/theme change with zero ongoing animation loops, zero `document.body` MutationObservers,
+ * zero subtree MutationObservers, zero per-keystroke listeners, and zero DOM cloning.
+ *
+ * CRITICAL GEOMETRY INVARIANT:
+ * Resting landing geometry (crown seat inside `dock::before` and horizon 30px below `bar`) is
+ * ALWAYS measured while the dock is at rest BEFORE starting `flipDock()`. While `dock` has
+ * active WAAPI animations (`dock.getAnimations().length > 0`), `render()` reuses the cached
+ * pre-FLIP resting geometry so the Astrolabe and Crown never drift with the FLIP transform.
  */
 
 const BACKDROP_ID = 'pagan-orrery'
+const APERTURE_ID = 'pagan-aperture'
+const TREE_GROUP = '[data-tree-group]'
 const SURFACE = '[data-chat-surface]'
 const LANDING = "[data-chat-surface][data-chat-landing='true']"
 const DOCK = "[data-slot='composer-dock']"
 const BAR = "[data-slot='composer-surface']"
 const INPUT = '[data-slot=composer-rich-input], textarea'
+const THREAD = "[data-slot='aui_thread-content']"
+const PLACEHOLDER = '[data-slot=portal-composer-placeholder]'
 const HIDDEN_PANE = '[data-pane-hidden]'
-const CROWN = '#pagan-fx .crown'
-/** Changes in these never move the landing: typing in the composer, the overlay's own layer. */
-const QUIET = "[data-slot='composer-dock'], #pagan-fx, #pagan-orrery"
-const FADE_IN_MS = 700
-const FADE_OUT_MS = 450
+const QUIET = "[data-slot='composer-dock'], #pagan-orrery"
 
-/** True when a mutation could change which landing shows (not typing, not our own layers). */
+/** Axis easings (from commit 1564c40): travel (in and out), settle, and leave. */
+export const GLIDE = 'cubic-bezier(.65,0,.35,1)'
+export const SETTLE = 'cubic-bezier(.22,1,.36,1)'
+export const ACCEL = 'cubic-bezier(.55,0,1,.45)'
+
+const APERTURE_SWEEP_MS = 1100
+const APERTURE_OPEN_MS = 980
+const FADE_OUT_MS = 420
+const SPINE_MIN_WIDTH = 960
+
+const CROWN_SVG =
+  `<svg viewBox="0 0 120 80" fill="none" stroke="currentColor" aria-hidden="true" style="display:block;width:100%;height:100%">` +
+  `<path fill="currentColor" stroke="none" d="M53 26L4 20L11 28L53 32ZM53 35L14 32L21 40L53 41ZM53 44L25 45L32 52L53 49Z"/>` +
+  `<path fill="currentColor" stroke="none" d="M67 26L116 20L109 28L67 32ZM67 35L106 32L99 40L67 41ZM67 44L95 45L88 52L67 49Z"/>` +
+  `<circle cx="60" cy="13" r="6" fill="currentColor" stroke="none"/>` +
+  `<circle cx="60" cy="13" r="11.5" stroke-width="2.2"/>` +
+  `<path d="M60 24.5V80" stroke-width="3.75" stroke-opacity="0.85"/>` +
+  `</svg>`
+
+export interface Box {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** True when a mutation could change which landing shows (kept exported for compatibility/tests). */
 export function landingMayChange(records: readonly MutationRecord[]): boolean {
   return records.some(r => {
     const el = r.target instanceof Element ? r.target : r.target.parentElement
@@ -31,20 +76,58 @@ export function landingMayChange(records: readonly MutationRecord[]): boolean {
   })
 }
 
-/** The motion half that moves Desktop's nodes and the crown (overlay.ts), called at the seams. */
-export interface Choreographer {
-  /** A landing just appeared; returns how long the sky waits for the crown to land (ms). */
-  landing(surface: HTMLElement): number
-  /** Enter (or Send) on the landing: the words leave the composer now. */
-  lift(input: HTMLElement, text: string): void
-  /** The landing gave way to the conversation after a send; `bar` is where the command bar was. */
-  send(surface: HTMLElement, bar: DOMRect | null): void
+/**
+ * Pure rook-move keyframes for the caduceus crown (FLIP from `from` to `to`), one axis at a time,
+ * never on a diagonal. `upright = true` climbs straight up first then slides horizontally (Send);
+ * `upright = false` slides horizontally along the top first then descends (New Chat).
+ */
+export function computeRookMove(
+  from: Box,
+  to: Box,
+  upright: boolean,
+  vertical: number
+): { frames: Keyframe[]; along: number; total: number } {
+  const k = from.w / Math.max(1, to.w)
+  const dx = from.x + from.w / 2 - (to.x + to.w / 2)
+  const along = rookLegs(dx)
+  const first = upright ? vertical : along
+  const total = vertical + along
+  const start: Keyframe = {
+    transformOrigin: '0 0',
+    transform: `translate(${(from.x - to.x).toFixed(2)}px, ${(from.y - to.y).toFixed(2)}px) scale(${k.toFixed(4)})`,
+    easing: GLIDE
+  }
+  const end: Keyframe = { transformOrigin: '0 0', transform: 'none' }
+  const corner: Keyframe = upright
+    ? {
+        transformOrigin: '0 0',
+        transform: `translate(${(from.x + from.w / 2 - to.w / 2 - to.x).toFixed(2)}px, 0px) scale(1)`,
+        offset: first / total,
+        easing: GLIDE
+      }
+    : {
+        transformOrigin: '0 0',
+        transform: `translate(${(to.x + to.w / 2 - from.w / 2 - to.x).toFixed(2)}px, ${(from.y - to.y).toFixed(2)}px) scale(${k.toFixed(4)})`,
+        offset: first / total,
+        easing: GLIDE
+      }
+  const frames: Keyframe[] = along ? [start, corner, end] : [start, end]
+  return { frames, along, total }
 }
 
 const n = (v: number): string => v.toFixed(2)
 const op = (v: number): string => clamp01(v).toFixed(3)
 
-function buildAstrolabeSvg(W: number, H: number, cx: number, cy: number, horizon: number, acc: string, k: number): string {
+export function buildAstrolabeSvg(
+  W: number,
+  H: number,
+  cx: number,
+  cy: number,
+  horizon: number,
+  acc: string,
+  k: number,
+  hideCrown = false
+): string {
   const R1 = Math.min(W, H) * 0.30
   const R2 = R1 * 0.72
   const R3 = R1 * 1.05
@@ -64,28 +147,50 @@ function buildAstrolabeSvg(W: number, H: number, cx: number, cy: number, horizon
     const y2 = cy + sin * rOut
     const strokeOp = op((major ? 0.45 : 0.24) * k)
     const strokeW = major ? '1.1' : '0.8'
-    ticks.push(`<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke="${acc}" stroke-opacity="${strokeOp}" stroke-width="${strokeW}"/>`)
+    ticks.push(
+      `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke="${acc}" stroke-opacity="${strokeOp}" stroke-width="${strokeW}"/>`
+    )
   }
 
   const cardinals: string[] = []
   const topY = Math.max(16, cy - R1 - 36)
   const botY = cy - 22
   if (botY > topY) {
-    cardinals.push(`<line x1="${n(cx)}" y1="${n(topY)}" x2="${n(cx)}" y2="${n(botY)}" stroke="${acc}" stroke-opacity="${op(0.28 * k)}" stroke-width="0.9"/>`)
+    cardinals.push(
+      `<line x1="${n(cx)}" y1="${n(topY)}" x2="${n(cx)}" y2="${n(botY)}" stroke="${acc}" stroke-opacity="${op(0.28 * k)}" stroke-width="0.9"/>`
+    )
   }
   const hLeftStart = cx - R1 - 44
   const hLeftEnd = cx - 52
   if (hLeftEnd > hLeftStart) {
-    cardinals.push(`<line x1="${n(hLeftStart)}" y1="${n(cy)}" x2="${n(hLeftEnd)}" y2="${n(cy)}" stroke="${acc}" stroke-opacity="${op(0.20 * k)}" stroke-width="0.8"/>`)
+    cardinals.push(
+      `<line x1="${n(hLeftStart)}" y1="${n(cy)}" x2="${n(hLeftEnd)}" y2="${n(cy)}" stroke="${acc}" stroke-opacity="${op(0.20 * k)}" stroke-width="0.8"/>`
+    )
   }
   const hRightStart = cx + 52
   const hRightEnd = cx + R1 + 44
   if (hRightEnd > hRightStart) {
-    cardinals.push(`<line x1="${n(hRightStart)}" y1="${n(cy)}" x2="${n(hRightEnd)}" y2="${n(cy)}" stroke="${acc}" stroke-opacity="${op(0.20 * k)}" stroke-width="0.8"/>`)
+    cardinals.push(
+      `<line x1="${n(hRightStart)}" y1="${n(cy)}" x2="${n(hRightEnd)}" y2="${n(cy)}" stroke="${acc}" stroke-opacity="${op(0.20 * k)}" stroke-width="0.8"/>`
+    )
   }
 
   const hx1 = W * 0.12
   const hx2 = W * 0.88
+
+  // Caduceus crown (120x80 local coords, jewel at (60, 13)) centered at (cx, cy).
+  // Outer <g> holds the SVG translate so WAAPI transforms on [data-pagan-crown] stay in local coords.
+  const crownTx = cx - LANDING_CROWN.w / 2
+  const crownTy = cy - LANDING_CROWN.h * JEWEL_Y
+  const crown =
+    `<g transform="translate(${n(crownTx)} ${n(crownTy)})">` +
+    `<g data-pagan-crown style="transform-origin:60px 13px${hideCrown ? ';opacity:0' : ''}" fill="none" stroke="${acc}">` +
+    `<path fill="${acc}" stroke="none" d="M53 26L4 20L11 28L53 32ZM53 35L14 32L21 40L53 41ZM53 44L25 45L32 52L53 49Z"/>` +
+    `<path fill="${acc}" stroke="none" d="M67 26L116 20L109 28L67 32ZM67 35L106 32L99 40L67 41ZM67 44L95 45L88 52L67 49Z"/>` +
+    `<circle cx="60" cy="13" r="6" fill="${acc}" stroke="none"/>` +
+    `<circle cx="60" cy="13" r="11.5" stroke-width="2.2"/>` +
+    `<path d="M60 24.5V80" stroke-width="3.75" stroke-opacity="0.85"/>` +
+    `</g></g>`
 
   return (
     `<svg viewBox="0 0 ${n(W)} ${n(H)}" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" style="display:block;width:100%;height:100%">` +
@@ -108,6 +213,7 @@ function buildAstrolabeSvg(W: number, H: number, cx: number, cy: number, horizon
     `<stop offset="100%" stop-color="${acc}" stop-opacity="0"/>` +
     `</linearGradient>` +
     `</defs>` +
+    `<g data-pagan-sky style="transform-origin:${n(cx)}px ${n(cy)}px">` +
     `<rect x="0" y="0" width="${n(W)}" height="${n(H)}" fill="url(#pg-astrolabe-halo)"/>` +
     `<g mask="url(#pg-astrolabe-mask)">` +
     `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R1)}" fill="none" stroke="${acc}" stroke-opacity="${op(0.28 * k)}" stroke-width="1"/>` +
@@ -117,6 +223,8 @@ function buildAstrolabeSvg(W: number, H: number, cx: number, cy: number, horizon
     cardinals.join('') +
     `</g>` +
     `<line x1="${n(hx1)}" y1="${n(horizon)}" x2="${n(hx2)}" y2="${n(horizon)}" stroke="url(#pg-astrolabe-horizon)" stroke-width="1"/>` +
+    `</g>` +
+    crown +
     `</svg>`
   )
 }
@@ -125,19 +233,33 @@ class PaganOrrery {
   private ctx: PluginContext | null = null
   private running = false
   private cleanups: Array<() => void> = []
-  choreo: Choreographer | null = null
 
   private surface: HTMLElement | null = null
   private backdrop: HTMLDivElement | null = null
   private resizeObs: ResizeObserver | null = null
-  private watchedDock: HTMLElement | null = null
   private resizeTimer: (() => void) | null = null
+  private sendingGuardTimer: (() => void) | null = null
+  private sendObs: MutationObserver | null = null
+  private sendObsTimer: (() => void) | null = null
+  private syncTimers: Array<() => void> = []
+  private transitionTimers: Array<() => void> = []
   private renderKey = ''
 
-  private barClient: DOMRect | null = null
+  /** Cached pre-FLIP resting geometry on the current landing (never overwritten during FLIP). */
+  private restingSeat: Box | null = null
+  private restingHorizon: number | null = null
+
   private sendAt = 0
   private intentAt = 0
+  private sendBar: DOMRect | null = null
+  private sendSeat: Box | null = null
+  private sendPrinciple = ''
+  private crownInFlight = false
+  private transients = new Set<HTMLElement>()
   private landingSeen = new WeakMap<Element, boolean>()
+  private apertureEl: HTMLDivElement | null = null
+  private apertureTimer: (() => void) | null = null
+  private apertureSweepAt = 0
 
   attach(ctx: PluginContext): void {
     this.ctx = ctx
@@ -146,11 +268,6 @@ class PaganOrrery {
   /** True while the send fade-out plays on the backdrop. */
   sending(): boolean {
     return this.sendAt > 0 && performance.now() - this.sendAt < FADE_OUT_MS
-  }
-
-  /** A send from the new-chat screen is the Axis's: the overlay's own send light stands aside. */
-  ownsSend(): boolean {
-    return this.sending() || (this.intentAt > 0 && performance.now() - this.intentAt < 2500)
   }
 
   start(): () => void {
@@ -201,66 +318,457 @@ class PaganOrrery {
       this.cleanups.push(() => {
         obs.disconnect()
         this.resizeObs = null
-        this.watchedDock = null
       })
     }
 
-    const body = new MutationObserver(records => {
-      if (landingMayChange(records)) this.sync()
-    })
-    body.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['data-chat-landing', 'data-pane-hidden']
-    })
-    this.cleanups.push(() => body.disconnect())
+    this.cleanups.push(ctx.addEventListener(window, 'resize', () => this.scheduleRender()))
+    this.cleanups.push(
+      ctx.addEventListener(
+        window,
+        'keydown',
+        (event: Event) => {
+          if (!(event instanceof KeyboardEvent)) return
+          if (
+            event.key === 'Enter' &&
+            !event.shiftKey &&
+            !event.isComposing &&
+            event.target instanceof Element &&
+            event.target.closest(LANDING)
+          ) {
+            this.intent(event.target.closest<HTMLElement>(INPUT))
+            this.scheduleSync()
+            return
+          }
+          if (!event.altKey && !event.shiftKey && (event.ctrlKey || event.metaKey)) {
+            const key = event.key.toLowerCase()
+            if (key === 'n' || key === 't') {
+              this.triggerNewChatSweep()
+              this.scheduleSync()
+            }
+          }
+        },
+        true
+      )
+    )
+    this.cleanups.push(
+      ctx.addEventListener(
+        window,
+        'click',
+        (event: Event) => {
+          const send = event.target instanceof Element ? event.target.closest(`${LANDING} .portal-composer-send`) : null
+          if (send) {
+            this.intent(send.closest(LANDING)?.querySelector<HTMLElement>(INPUT) ?? null)
+            this.scheduleSync()
+            return
+          }
+          if (isExplicitNewChatTarget(event.target)) {
+            this.triggerNewChatSweep()
+            this.scheduleSync()
+          }
+        },
+        true
+      )
+    )
+    this.cleanups.push(
+      ctx.addEventListener(window, 'hermes:new-session-shortcut', () => {
+        this.triggerNewChatSweep()
+        this.scheduleSync()
+      })
+    )
 
-    this.cleanups.push(
-      ctx.addEventListener(window, 'keydown', (event: Event) => {
-        if (!(event instanceof KeyboardEvent) || event.key !== 'Enter' || event.shiftKey || event.isComposing) return
-        if (event.target instanceof Element && event.target.closest(LANDING)) {
-          this.intent(event.target.closest<HTMLElement>(INPUT))
-        }
-      }, true)
-    )
-    this.cleanups.push(
-      ctx.addEventListener(window, 'click', (event: Event) => {
-        const send = event.target instanceof Element ? event.target.closest(`${LANDING} .portal-composer-send`) : null
-        if (send) this.intent(send.closest(LANDING)?.querySelector<HTMLElement>(INPUT) ?? null)
-      }, true)
-    )
+    if (host?.state?.focusedStoredSessionId?.subscribe) {
+      this.cleanups.push(host.state.focusedStoredSessionId.subscribe(() => this.scheduleSync()))
+    }
+    if (host?.state?.activeSessionId?.subscribe) {
+      this.cleanups.push(host.state.activeSessionId.subscribe(() => this.scheduleSync()))
+    }
+    if (host?.state?.focusedSessionId?.subscribe) {
+      this.cleanups.push(host.state.focusedSessionId.subscribe(() => this.scheduleSync()))
+    }
     if (host?.state?.busy?.subscribe) {
       this.cleanups.push(
         host.state.busy.subscribe(value => {
           if (value && this.surface?.dataset.chatLanding === 'true' && !this.intentAt) {
             this.intentAt = performance.now()
-            this.barClient = this.surface.querySelector(BAR)?.getBoundingClientRect() ?? null
           }
+          this.scheduleSync()
         })
       )
     }
+
     this.sync()
+    this.scheduleSync()
   }
 
   private deactivate(): void {
     if (!this.running) return
     this.running = false
+    this.intentAt = 0
+    this.sendBar = null
+    this.sendSeat = null
+    this.sendPrinciple = ''
+    this.clearSendObserver()
+    this.clearSendingGuard()
+    for (const el of document.querySelectorAll('[data-pagan-sending]')) {
+      el.removeAttribute('data-pagan-sending')
+    }
+    this.clearTransients()
+    this.clearAperture()
+    this.apertureSweepAt = 0
+    document.getElementById(APERTURE_ID)?.remove()
+    this.clearSyncTimers()
     this.resizeTimer?.()
     this.resizeTimer = null
     for (const fn of this.cleanups.splice(0)) fn()
     this.unmount()
   }
 
-  /** Enter or Send on the landing: read the draft once, capture the bar box, and lift the words. */
+  private clearSendObserver(): void {
+    this.sendObs?.disconnect()
+    this.sendObs = null
+    this.sendObsTimer?.()
+    this.sendObsTimer = null
+  }
+
+  private clearSendingGuard(): void {
+    this.sendingGuardTimer?.()
+    this.sendingGuardTimer = null
+  }
+
+  private clearSyncTimers(): void {
+    for (const cancel of this.syncTimers.splice(0)) cancel()
+  }
+
+  private clearTransients(): void {
+    for (const cancel of this.transitionTimers.splice(0)) cancel()
+    for (const el of this.transients) el.remove()
+    this.transients.clear()
+    this.crownInFlight = false
+  }
+
+  private clearAperture(): void {
+    this.apertureTimer?.()
+    this.apertureTimer = null
+    this.apertureEl?.remove()
+    this.apertureEl = null
+  }
+
+  private later(ms: number, fn: () => void): void {
+    if (!this.ctx) return
+    let cancel: (() => void) | null = null
+    cancel = this.ctx.setTimeout(() => {
+      if (cancel) {
+        const idx = this.transitionTimers.indexOf(cancel)
+        if (idx >= 0) this.transitionTimers.splice(idx, 1)
+      }
+      if (!this.running) return
+      fn()
+    }, ms)
+    this.transitionTimers.push(cancel)
+  }
+
+  private anim(
+    el: Element | null | undefined,
+    frames: Keyframe[],
+    ms: number,
+    opts: KeyframeAnimationOptions = {}
+  ): Animation | null {
+    if (!el || !this.motionOn() || typeof (el as HTMLElement).animate !== 'function') return null
+    return (el as HTMLElement).animate(frames, { duration: ms, easing: GLIDE, fill: 'forwards', ...opts })
+  }
+
+  private play(el: Element | null | undefined, frames: Keyframe[], ms: number, opts: KeyframeAnimationOptions): void {
+    try {
+      this.anim(el, frames, ms, opts)
+    } catch {
+      // Pseudo-element animation unsupported: the theme's own CSS stands.
+    }
+  }
+
+  /** Brief one-shot checks after session/new-chat transitions so React's landing commit is caught cleanly. */
+  private scheduleSync(): void {
+    if (!this.running || !this.ctx) return
+    this.clearSyncTimers()
+    for (const delay of [16, 100]) {
+      const cancel = this.ctx.setTimeout(() => {
+        if (!this.running) return
+        this.sync()
+      }, delay)
+      this.syncTimers.push(cancel)
+    }
+  }
+
+  private dockAnimating(dock: HTMLElement | null): boolean {
+    return Boolean(dock && typeof dock.getAnimations === 'function' && dock.getAnimations().length > 0)
+  }
+
+  /** Resting crown seat inside `dock::before` (surface-relative). Never reads while dock is FLIP-animating. */
+  private measureSeat(surface: HTMLElement): Box | null {
+    const dock = surface.querySelector<HTMLElement>(DOCK)
+    if (!dock) return null
+    if (this.dockAnimating(dock)) return this.restingSeat
+    const sr = surface.getBoundingClientRect()
+    const dr = dock.getBoundingClientRect()
+    if (dr.width <= 0) return null
+    const room = getComputedStyle(dock, '::before')
+    if (room.content === 'none' || room.display === 'none') return null
+    const dockCs = getComputedStyle(dock)
+    const padTop = parseFloat(dockCs.paddingTop) || 0
+    const marginTop = parseFloat(room.marginTop) || 0
+    const w = parseFloat(room.width) || LANDING_CROWN.w
+    const h = parseFloat(room.height) || LANDING_CROWN.h
+    return {
+      x: dr.left - sr.left + dr.width / 2 - w / 2,
+      y: dr.top - sr.top + padTop + marginTop,
+      w,
+      h
+    }
+  }
+
+  /** Resting horizon line 30px below the composer bar (surface-relative). Never reads while dock is FLIP-animating. */
+  private measureHorizon(surface: HTMLElement, H: number): number {
+    const dock = surface.querySelector<HTMLElement>(DOCK)
+    if (dock && this.dockAnimating(dock) && this.restingHorizon !== null) {
+      return this.restingHorizon
+    }
+    const sr = surface.getBoundingClientRect()
+    const bar = surface.querySelector<HTMLElement>(BAR)
+    const br = bar ? bar.getBoundingClientRect() : null
+    return br && br.height > 0 ? br.bottom - sr.top + 30 : H * 0.62
+  }
+
+  /** Visible spine crown box (64x42 at top of chat surface + 10px, centered at 33.33% of thread-content). */
+  private spineCrownBox(surface: HTMLElement): Box | null {
+    const sr = surface.getBoundingClientRect()
+    if (sr.width < SPINE_MIN_WIDTH) return null
+    const thread = surface.querySelector<HTMLElement>(THREAD)
+    if (!thread) return null
+    const tr = thread.getBoundingClientRect()
+    if (tr.width <= 0) return null
+    const cs = getComputedStyle(thread)
+    const pl = parseFloat(cs.paddingLeft) || 16
+    const pr = parseFloat(cs.paddingRight) || 16
+    const pos = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pg-pos')) || 0.3333
+    const spineX = tr.left - sr.left + pl + Math.max(0, tr.width - pl - pr) * pos
+    const topY = Math.max(10, tr.top - sr.top + 10)
+    return {
+      x: spineX - STAFF_CROWN.w / 2,
+      y: topY,
+      w: STAFF_CROWN.w,
+      h: STAFF_CROWN.h
+    }
+  }
+
+  /** Read the active Hermetic principle text from `--pg-principle` on `<html>`. */
+  private readPrincipleText(): string {
+    const raw = document.documentElement.style.getPropertyValue('--pg-principle').trim()
+    if (!raw) return 'As above, so below; as below, so above.'
+    return raw.replace(/^["']|["']$/g, '').replace(/\\"/g, '"').replace(/\\\\/g, '\\')
+  }
+
+  /** Enter or Send on the landing: read text once, capture resting seat & bar rect, lift words, fade principle. */
   private intent(input: HTMLElement | null): void {
     const typed = input ? ((input as HTMLTextAreaElement).value ?? input.textContent ?? '') : ''
-    const text = typed.trim()
-    if (!text) return
+    const trimmed = typed.trim()
+    if (!trimmed) return
     this.intentAt = performance.now()
-    const landing = input?.closest<HTMLElement>(LANDING) ?? this.surface
-    this.barClient = landing?.querySelector(BAR)?.getBoundingClientRect() ?? null
-    if (input && this.motionOn()) this.choreo?.lift(input, text)
+    if (!this.motionOn()) return
+
+    const surface = this.surface ?? input?.closest<HTMLElement>(LANDING) ?? null
+    if (!surface || !surface.isConnected) return
+
+    // Stamp data-pagan-sending BEFORE Desktop flips data-chat-landing so the pure-CSS Spine & Crown
+    // stay hidden until the flying crown arrives and fires the spine.
+    surface.setAttribute('data-pagan-sending', '')
+    this.clearSendingGuard()
+    if (this.ctx) {
+      this.sendingGuardTimer = this.ctx.setTimeout(() => {
+        this.sendingGuardTimer = null
+        surface.removeAttribute('data-pagan-sending')
+      }, 3000)
+    }
+
+    // Capture resting landing seat & bar rect BEFORE anything moves.
+    const bar = surface.querySelector<HTMLElement>(BAR)
+    const br = bar ? bar.getBoundingClientRect() : null
+    this.sendBar = br && br.height > 0 ? br : null
+    this.sendSeat = this.restingSeat ?? this.measureSeat(surface)
+    this.sendPrinciple = this.readPrincipleText()
+
+    // Short-lived, single-element MutationObserver ONLY on `this.surface` (NEVER document.body, NEVER subtree).
+    // Fires on the exact microtask Desktop flips data-chat-landing !== 'true' BEFORE paint so flipDock() holds
+    // the composer at its landing Y on frame 0 with ZERO bottom flash.
+    this.clearSendObserver()
+    if (typeof MutationObserver !== 'undefined') {
+      const obs = new MutationObserver(() => {
+        if (!this.running || !surface.isConnected) {
+          this.clearSendObserver()
+          return
+        }
+        if (surface.dataset.chatLanding !== 'true' && !this.sending()) {
+          this.clearSendObserver()
+          this.landingSeen.set(surface, false)
+          this.sendAt = performance.now()
+          this.intentAt = 0
+          this.sendFromLanding(surface)
+        }
+      })
+      obs.observe(surface, { attributes: true, attributeFilter: ['data-chat-landing'] })
+      this.sendObs = obs
+      if (this.ctx) {
+        this.sendObsTimer = this.ctx.setTimeout(() => {
+          this.clearSendObserver()
+        }, 2500)
+      }
+    }
+
+    // Fade the principle (dock::after) aside immediately on landing.
+    const dock = surface.querySelector<HTMLElement>(DOCK)
+    if (dock) {
+      this.play(
+        dock,
+        [
+          { opacity: 1, transform: 'none' },
+          { opacity: 0, transform: 'translateY(-10px)' }
+        ],
+        360,
+        { easing: ACCEL, fill: 'forwards', pseudoElement: '::after' }
+      )
+    }
+
+    if (!input) return
+    const sr = surface.getBoundingClientRect()
+    const ir = input.getBoundingClientRect()
+    if (ir.width <= 0 || ir.height <= 0) return
+
+    const el = document.createElement('div')
+    const cs = getComputedStyle(input)
+    el.setAttribute('aria-hidden', 'true')
+    el.textContent = trimmed
+    el.style.position = 'absolute'
+    el.style.pointerEvents = 'none'
+    el.style.zIndex = '40'
+    el.style.whiteSpace = 'pre-wrap'
+    el.style.overflow = 'hidden'
+    el.style.boxSizing = 'border-box'
+    el.style.left = `${(ir.left - sr.left).toFixed(1)}px`
+    el.style.top = `${(ir.top - sr.top + (parseFloat(cs.paddingTop) || 0)).toFixed(1)}px`
+    el.style.width = `${ir.width.toFixed(1)}px`
+    el.style.maxHeight = `${Math.max(ir.height, 24).toFixed(1)}px`
+    el.style.fontFamily = cs.fontFamily
+    el.style.fontSize = cs.fontSize
+    el.style.fontWeight = cs.fontWeight
+    el.style.lineHeight = cs.lineHeight
+    el.style.letterSpacing = cs.letterSpacing
+    el.style.color = cs.color
+    el.style.paddingLeft = cs.paddingLeft
+    el.style.paddingRight = cs.paddingRight
+    surface.appendChild(el)
+    this.transients.add(el)
+    this.anim(
+      el,
+      [
+        { opacity: 1, transform: 'none' },
+        { opacity: 0, transform: 'translateY(-34px)' }
+      ],
+      560,
+      { easing: ACCEL, fill: 'forwards' }
+    )
+    this.later(600, () => {
+      el.remove()
+      this.transients.delete(el)
+    })
+    this.play(surface.querySelector(PLACEHOLDER), [{ opacity: 0 }, { opacity: 1 }], 400, {
+      delay: 650,
+      fill: 'backwards'
+    })
+  }
+
+  /** Slide the composer dock from `from` (client rect) to where Desktop just laid it out, cleanly matching widths. */
+  private flipDock(surface: HTMLElement, from: DOMRect | null, ms: number, delay: number): void {
+    const dock = surface.querySelector<HTMLElement>(DOCK)
+    const bar = surface.querySelector<HTMLElement>(BAR)
+    if (!dock || !bar || !from || !this.motionOn() || typeof dock.animate !== 'function') return
+    const w1 = dock.getBoundingClientRect().width
+    const w0 = from.width + (w1 - bar.getBoundingClientRect().width)
+    // Measure the bar at the old width (no paint in between), so a re-centred dock lands exactly.
+    const inline = dock.style.width
+    dock.style.width = `${w0}px`
+    const m = bar.getBoundingClientRect()
+    dock.style.width = inline
+    const dx = from.left - m.left
+    const dy = from.top - m.top
+    if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1 && Math.abs(w0 - w1) <= 1) return
+    this.anim(
+      dock,
+      [
+        { transform: `translate(${dx}px, ${dy}px)`, width: `${w0}px` },
+        { transform: 'translate(0, 0)', width: `${w1}px` }
+      ],
+      ms,
+      { delay, easing: GLIDE, fill: 'backwards' }
+    )
+  }
+
+  /** Expanding ring at the crown's jewel on arrival. */
+  private pingJewel(surface: HTMLElement, x: number, y: number, acc: string): void {
+    if (!this.running || !this.motionOn() || !surface.isConnected) return
+    const ping = document.createElement('div')
+    ping.setAttribute('aria-hidden', 'true')
+    ping.style.cssText =
+      `position:absolute;left:${n(x - 5)}px;top:${n(y - 5)}px;width:10px;height:10px;` +
+      `border-radius:50%;border:1.5px solid ${acc};pointer-events:none;z-index:41;box-sizing:border-box`
+    surface.appendChild(ping)
+    this.transients.add(ping)
+    this.anim(
+      ping,
+      [
+        { transform: 'scale(1)', opacity: 1 },
+        { transform: 'scale(5)', opacity: 0 }
+      ],
+      900,
+      { easing: 'ease-out', fill: 'forwards' }
+    )
+    this.later(950, () => {
+      ping.remove()
+      this.transients.delete(ping)
+    })
+  }
+
+  /** Spawn a transient flying caduceus crown positioned at `to`, animated via rook-move from `from`. */
+  private flyRookCrown(
+    surface: HTMLElement,
+    from: Box,
+    to: Box,
+    upright: boolean,
+    vertical: number,
+    delay: number,
+    acc: string,
+    onArrive: () => void
+  ): { along: number; total: number } {
+    const { frames, along, total } = computeRookMove(from, to, upright, vertical)
+    const flyer = document.createElement('div')
+    flyer.setAttribute('aria-hidden', 'true')
+    flyer.style.cssText =
+      `position:absolute;left:${n(to.x)}px;top:${n(to.y)}px;width:${n(to.w)}px;height:${n(to.h)}px;` +
+      `pointer-events:none;z-index:40;color:${acc};will-change:transform`
+    flyer.innerHTML = CROWN_SVG
+    surface.appendChild(flyer)
+    this.transients.add(flyer)
+    this.crownInFlight = true
+    this.anim(flyer, frames, total, { delay, easing: 'linear', fill: 'backwards' })
+    this.later(delay + total, () => {
+      flyer.remove()
+      this.transients.delete(flyer)
+      this.crownInFlight = false
+      onArrive()
+    })
+    return { along, total }
+  }
+
+  private setStaticCrownVisible(visible: boolean): void {
+    const crown = this.backdrop?.querySelector<SVGGElement>('[data-pagan-crown]')
+    if (crown) crown.style.opacity = visible ? '' : '0'
   }
 
   private scheduleRender(): void {
@@ -268,6 +776,7 @@ class PaganOrrery {
     this.resizeTimer?.()
     this.resizeTimer = this.ctx.setTimeout(() => {
       this.resizeTimer = null
+      if (!this.running) return
       this.render()
     }, 32)
   }
@@ -275,35 +784,170 @@ class PaganOrrery {
   private pickLanding(): HTMLElement | null {
     const visible = [...document.querySelectorAll<HTMLElement>(LANDING)].filter(el => {
       const r = el.getBoundingClientRect()
-      return !el.closest(HIDDEN_PANE) && !el.closest('#pagan-fx') && r.width > 0 && r.height > 0
+      return !el.closest(HIDDEN_PANE) && r.width > 0 && r.height > 0
     })
     return visible.find(el => el.dataset.sessionAnchor === 'workspace') ?? visible[0] ?? null
   }
 
+  /** Axis first-send transition when landing gives way to conversation. */
+  private sendFromLanding(surface: HTMLElement): void {
+    this.clearSendingGuard()
+    const fromBar = this.sendBar
+    const fromSeat = this.sendSeat ?? this.restingSeat
+    const principleText = this.sendPrinciple
+    this.sendBar = null
+    this.sendSeat = null
+    this.sendPrinciple = ''
+
+    const { acc } = this.readAccent()
+
+    // Hide static Astrolabe crown so the flying crown takes over cleanly, and fade out the Astrolabe Ring.
+    this.setStaticCrownVisible(false)
+    const sky = this.backdrop?.querySelector<SVGGElement>('[data-pagan-sky]') ?? this.backdrop
+    this.anim(
+      sky,
+      [
+        { opacity: 1, transform: 'scale(1)' },
+        { opacity: 0, transform: 'scale(1.04)' }
+      ],
+      FADE_OUT_MS,
+      { easing: ACCEL, fill: 'forwards' }
+    )
+
+    // Fade a transient copy of the principle aside across the React commit.
+    if (fromSeat && principleText) {
+      const width = Math.min(620, Math.max(fromSeat.w, (fromBar?.width ?? 600) + 10))
+      const p = document.createElement('div')
+      p.setAttribute('aria-hidden', 'true')
+      p.textContent = principleText
+      p.style.cssText =
+        `position:absolute;left:${n(fromSeat.x + fromSeat.w / 2 - width / 2)}px;top:${n(fromSeat.y + fromSeat.h + 12)}px;` +
+        `width:${n(width)}px;padding:0 24px;box-sizing:border-box;text-align:center;pointer-events:none;z-index:39;` +
+        `font:italic 400 31px/1.25 var(--pg-serif);letter-spacing:0.005em;color:currentColor`
+      surface.appendChild(p)
+      this.transients.add(p)
+      this.anim(
+        p,
+        [
+          { opacity: 0.9, transform: 'none' },
+          { opacity: 0, transform: 'translateY(-10px)' }
+        ],
+        360,
+        { easing: ACCEL, fill: 'forwards' }
+      )
+      this.later(400, () => {
+        p.remove()
+        this.transients.delete(p)
+      })
+    }
+
+    // Composer dock FLIP-glides smoothly down from the landing bar rect to the bottom of the chat.
+    this.flipDock(surface, fromBar, AXIS.climb, AXIS.riseAt)
+
+    // Conversation thread fades cleanly in as the crown reaches the top.
+    const thread = surface.querySelector<HTMLElement>(THREAD)
+    this.play(thread, [{ opacity: 0 }, { opacity: 1 }], 450, {
+      delay: AXIS.riseAt + AXIS.climb - 150,
+      easing: 'ease-out',
+      fill: 'backwards'
+    })
+
+    // Transient flying caduceus crown does the upward rook-move to the 1/3 spine head, then hands off
+    // seamlessly to the pure-CSS crown on [data-slot=aui_thread-content]::after.
+    const spineTarget = this.spineCrownBox(surface)
+    if (fromSeat && spineTarget && thread) {
+      this.flyRookCrown(surface, fromSeat, spineTarget, true, AXIS.climb, AXIS.riseAt, acc, () => {
+        // Reveal pure-CSS crown & spine and fire the spine in the exact same task that removes the flying crown.
+        surface.removeAttribute('data-pagan-sending')
+        this.play(
+          thread,
+          [
+            { transformOrigin: 'top', transform: 'scaleY(0)' },
+            { transformOrigin: 'top', transform: 'scaleY(1)' }
+          ],
+          AXIS.fire,
+          { easing: SETTLE, fill: 'backwards', pseudoElement: '::before' }
+        )
+        this.pingJewel(surface, spineTarget.x + spineTarget.w / 2, spineTarget.y + spineTarget.h * JEWEL_Y, acc)
+      })
+    } else {
+      surface.removeAttribute('data-pagan-sending')
+    }
+
+    // Unmount the faded-out Astrolabe backdrop after FADE_OUT_MS while any flying crown completes.
+    this.later(FADE_OUT_MS + 20, () => {
+      this.unmount()
+      this.sync()
+    })
+  }
+
+  private pickVisibleSurface(): HTMLElement | null {
+    const visible = [...document.querySelectorAll<HTMLElement>(SURFACE)].filter(el => {
+      const r = el.getBoundingClientRect()
+      return !el.closest(HIDDEN_PANE) && r.width > 0 && r.height > 0
+    })
+    return visible.find(el => el.dataset.sessionAnchor === 'workspace') ?? visible[0] ?? null
+  }
+
+  private apertureContainer(surface?: HTMLElement | null): HTMLElement | null {
+    const target = surface ?? this.pickVisibleSurface()
+    if (!target) return null
+    return target.closest<HTMLElement>(TREE_GROUP) ?? target
+  }
+
+  private triggerNewChatSweep(): void {
+    if (!this.running || !this.motionOn()) return
+    const container = this.apertureContainer()
+    if (!container) return
+    this.apertureSweepAt = performance.now()
+    this.playAperture(container, 'sweep')
+  }
+
+  /** Space-style horizontal Close -> Open (or Open-only) Aperture mounted in [data-tree-group] (fallback [data-chat-surface]). */
+  private playAperture(container: HTMLElement, phase: 'sweep' | 'open'): void {
+    if (!this.running || !this.motionOn() || !container.isConnected) return
+    this.clearAperture()
+    container.querySelector(`#${APERTURE_ID}`)?.remove()
+    const el = document.createElement('div')
+    el.id = APERTURE_ID
+    el.dataset.phase = phase
+    el.setAttribute('aria-hidden', 'true')
+    el.innerHTML =
+      '<div class="pg-ap-top"></div>' +
+      '<div class="pg-ap-bottom"></div>' +
+      '<div class="pg-ap-h"></div>'
+    container.appendChild(el)
+    this.apertureEl = el
+    const ms = phase === 'sweep' ? APERTURE_SWEEP_MS : APERTURE_OPEN_MS
+    if (this.ctx) {
+      this.apertureTimer = this.ctx.setTimeout(() => {
+        this.apertureTimer = null
+        if (this.apertureEl === el) this.apertureEl = null
+        el.remove()
+      }, ms)
+    }
+  }
+
   private sync(): void {
     if (!this.running) return
-    // A landing we were on just gave way to a conversation: if it was a send, play the fade-out and Axis handover.
+    // A landing we were on just gave way to a conversation: if it was a send, play the Axis first-send transition.
     if (this.surface && this.surface.isConnected && this.surface.dataset.chatLanding !== 'true' && !this.sending()) {
+      const surface = this.surface
       const sent = this.intentAt > 0 && performance.now() - this.intentAt < 2500
-      this.landingSeen.set(this.surface, false)
+      this.clearSendObserver()
+      this.landingSeen.set(surface, false)
       if (sent && this.motionOn()) {
         this.sendAt = performance.now()
         this.intentAt = 0
-        this.choreo?.send(this.surface, this.barClient)
-        if (this.backdrop && typeof this.backdrop.animate === 'function') {
-          this.backdrop.animate([{ opacity: 1 }, { opacity: 0 }], {
-            duration: FADE_OUT_MS,
-            easing: 'cubic-bezier(0.55, 0, 1, 0.45)',
-            fill: 'forwards'
-          })
-        }
-        this.ctx?.setTimeout(() => {
-          this.unmount()
-          this.sync()
-        }, FADE_OUT_MS + 20)
+        this.sendFromLanding(surface)
         return
       }
       this.intentAt = 0
+      this.sendBar = null
+      this.sendSeat = null
+      this.sendPrinciple = ''
+      this.clearSendingGuard()
+      surface.removeAttribute('data-pagan-sending')
     }
     if (this.sending()) return
     for (const el of document.querySelectorAll<HTMLElement>(SURFACE)) {
@@ -318,18 +962,16 @@ class PaganOrrery {
     this.landingSeen.set(next, true)
     this.mount(next)
     if (fresh) {
-      const wait = this.choreo?.landing(next) ?? 0
-      this.render()
-      if (this.motionOn() && this.backdrop && typeof this.backdrop.animate === 'function') {
-        this.backdrop.animate([{ opacity: 0 }, { opacity: 1 }], {
-          duration: FADE_IN_MS,
-          delay: wait,
-          easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-          fill: 'backwards'
-        })
+      this.restingSeat = null
+      this.restingHorizon = null
+    }
+    // FIRST: measure resting landing geometry & render static Astrolabe SVG BEFORE any entrance effect.
+    this.render()
+    if (fresh && this.motionOn()) {
+      const sweeping = this.apertureSweepAt > 0 && performance.now() - this.apertureSweepAt < APERTURE_SWEEP_MS
+      if (!sweeping) {
+        this.playAperture(this.apertureContainer(next) ?? next, 'open')
       }
-    } else {
-      this.render()
     }
   }
 
@@ -339,38 +981,29 @@ class PaganOrrery {
     const el = document.createElement('div')
     el.id = BACKDROP_ID
     el.setAttribute('aria-hidden', 'true')
-    el.style.cssText = 'position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden'
+    el.style.cssText = 'position:absolute;inset:0;z-index:-1;pointer-events:none;overflow:hidden;contain:strict'
     surface.prepend(el)
     this.surface = surface
     this.backdrop = el
     this.renderKey = ''
+    this.restingSeat = null
+    this.restingHorizon = null
     this.resizeObs?.observe(surface)
-    this.watchDock()
-  }
-
-  private watchDock(): void {
-    if (!this.resizeObs || !this.surface) return
-    const dock = this.surface.querySelector<HTMLElement>(DOCK)
-    if (dock === this.watchedDock) return
-    if (this.watchedDock) this.resizeObs.unobserve(this.watchedDock)
-    if (dock) this.resizeObs.observe(dock)
-    this.watchedDock = dock
   }
 
   private unmount(): void {
     this.resizeTimer?.()
     this.resizeTimer = null
-    if (this.resizeObs) {
-      if (this.surface) this.resizeObs.unobserve(this.surface)
-      if (this.watchedDock) this.resizeObs.unobserve(this.watchedDock)
-      this.watchedDock = null
+    if (this.resizeObs && this.surface) {
+      this.resizeObs.unobserve(this.surface)
     }
     this.backdrop?.remove()
     this.backdrop = null
     this.surface = null
-    this.barClient = null
     this.sendAt = 0
     this.renderKey = ''
+    this.restingSeat = null
+    this.restingHorizon = null
   }
 
   private readAccent(): { acc: string; paper: boolean } {
@@ -389,40 +1022,37 @@ class PaganOrrery {
 
   private render(): void {
     if (!this.running || !this.surface || !this.backdrop || !this.backdrop.isConnected) return
-    this.watchDock()
     const sr = this.surface.getBoundingClientRect()
     const W = Math.round(sr.width)
     const H = Math.round(sr.height)
     if (W < 1 || H < 1) return
 
-    let cx = W / 2
-    let cy = H * 0.36
-    const crown = document.querySelector<HTMLElement>(CROWN)
-    const crownRect = crown && !crown.hidden ? crown.getBoundingClientRect() : null
-    if (crownRect && crownRect.width >= 1) {
-      cx = crownRect.left - sr.left + crownRect.width / 2
-      cy = crownRect.top - sr.top + crownRect.height * JEWEL_Y
-    } else {
-      const dock = this.surface.querySelector<HTMLElement>(DOCK)
-      if (dock) {
-        const dr = dock.getBoundingClientRect()
-        if (dr.width > 0) {
-          cx = dr.left - sr.left + dr.width / 2
-          cy = dr.top - sr.top + 14
-        }
-      }
+    const dock = this.surface.querySelector<HTMLElement>(DOCK)
+    const animating = this.dockAnimating(dock)
+    // NEVER read dock/bar rects while a FLIP animation is running; wait or reuse pre-FLIP resting rect.
+    if (animating && !this.restingSeat) {
+      const firstAnim = dock?.getAnimations?.()[0]
+      firstAnim?.finished?.then(() => {
+        if (this.running) this.render()
+      }).catch(() => {})
+      return
     }
 
-    const bar = this.surface.querySelector<HTMLElement>(BAR)
-    const barRect = bar ? bar.getBoundingClientRect() : null
-    const horizon = barRect && barRect.height > 0 ? barRect.bottom - sr.top + 30 : H * 0.62
+    const seat = animating ? this.restingSeat : this.measureSeat(this.surface)
+    if (!animating) this.restingSeat = seat
+
+    const cx = seat ? seat.x + seat.w / 2 : W / 2
+    const cy = seat ? seat.y + seat.h * JEWEL_Y : H * 0.5
+
+    const horizon = this.measureHorizon(this.surface, H)
+    if (!animating) this.restingHorizon = horizon
 
     const { acc, paper } = this.readAccent()
     const k = paper ? 1.25 : 1
     const key = `${W}x${H}|${Math.round(cx)},${Math.round(cy)}|${Math.round(horizon)}|${acc}|${paper ? 1 : 0}`
     if (key === this.renderKey) return
     this.renderKey = key
-    this.backdrop.innerHTML = buildAstrolabeSvg(W, H, cx, cy, horizon, acc, k)
+    this.backdrop.innerHTML = buildAstrolabeSvg(W, H, cx, cy, horizon, acc, k, this.crownInFlight)
   }
 }
 
