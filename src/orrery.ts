@@ -2,6 +2,7 @@ import { host, type PluginContext } from '@hermes/plugin-sdk'
 import {
   AXIS,
   clamp01,
+  clampStaff,
   isPaganThemeName,
   JEWEL_Y,
   LANDING_CROWN,
@@ -31,6 +32,9 @@ import { getPrefs, subscribePrefs } from './prefs'
 
 const BACKDROP_ID = 'pagan-orrery'
 const APERTURE_ID = 'pagan-aperture'
+const SPINE_HANDLE_ID = 'pagan-spine-handle'
+const SPINE_POS_VAR = '--pg-pos'
+const SPINE_DEFAULT_POS = 0.5
 const TREE_GROUP = '[data-tree-group]'
 const SURFACE = '[data-chat-surface]'
 const LANDING = "[data-chat-surface][data-chat-landing='true']"
@@ -260,6 +264,7 @@ class PaganOrrery {
   private apertureEl: HTMLDivElement | null = null
   private apertureTimer: (() => void) | null = null
   private apertureSweepAt = 0
+  private spineHandle: HTMLDivElement | null = null
 
   attach(ctx: PluginContext): void {
     this.ctx = ctx
@@ -416,6 +421,9 @@ class PaganOrrery {
     this.clearAperture()
     this.apertureSweepAt = 0
     document.getElementById(APERTURE_ID)?.remove()
+    this.removeSpineHandle()
+    document.getElementById(SPINE_HANDLE_ID)?.remove()
+    document.documentElement.style.removeProperty(SPINE_POS_VAR)
     this.clearSyncTimers()
     this.resizeTimer?.()
     this.resizeTimer = null
@@ -537,7 +545,7 @@ class PaganOrrery {
     return br && br.height > 0 ? br.bottom - sr.top + 30 : H * 0.62
   }
 
-  /** Visible spine crown box (64x42 at top of chat surface + 10px, centered at 33.33% of thread-content). */
+  /** Visible spine crown box (64x42 at top of chat surface + 10px, centered at `--pg-pos`, default 50%). */
   private spineCrownBox(surface: HTMLElement): Box | null {
     const sr = surface.getBoundingClientRect()
     if (sr.width < SPINE_MIN_WIDTH) return null
@@ -548,7 +556,7 @@ class PaganOrrery {
     const cs = getComputedStyle(thread)
     const pl = parseFloat(cs.paddingLeft) || 16
     const pr = parseFloat(cs.paddingRight) || 16
-    const pos = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--pg-pos')) || 0.3333
+    const pos = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(SPINE_POS_VAR)) || SPINE_DEFAULT_POS
     const spineX = tr.left - sr.left + pl + Math.max(0, tr.width - pl - pr) * pos
     const topY = Math.max(10, tr.top - sr.top + 10)
     return {
@@ -852,13 +860,14 @@ class PaganOrrery {
       fill: 'backwards'
     })
 
-    // Transient flying caduceus crown does the upward rook-move to the 1/3 spine head, then hands off
+    // Transient flying caduceus crown does the upward rook-move to the spine head, then hands off
     // seamlessly to the pure-CSS crown on [data-slot=aui_thread-content]::after.
     const spineTarget = this.spineCrownBox(surface)
     if (fromSeat && spineTarget && thread) {
       this.flyRookCrown(surface, fromSeat, spineTarget, true, AXIS.climb, AXIS.riseAt, acc, () => {
         // Reveal pure-CSS crown & spine and fire the spine in the exact same task that removes the flying crown.
         surface.removeAttribute('data-pagan-sending')
+        this.syncSpineHandle()
         this.play(
           thread,
           [
@@ -872,6 +881,7 @@ class PaganOrrery {
       })
     } else {
       surface.removeAttribute('data-pagan-sending')
+      this.syncSpineHandle()
     }
 
     // Unmount the faded-out Astrolabe backdrop after FADE_OUT_MS while any flying crown completes.
@@ -895,8 +905,115 @@ class PaganOrrery {
     return target.closest<HTMLElement>(TREE_GROUP) ?? target
   }
 
+  private resetSpinePos(): void {
+    document.documentElement.style.setProperty(SPINE_POS_VAR, String(SPINE_DEFAULT_POS))
+  }
+
+  private readSpinePos(): number {
+    const raw =
+      document.documentElement.style.getPropertyValue(SPINE_POS_VAR) ||
+      getComputedStyle(document.documentElement).getPropertyValue(SPINE_POS_VAR)
+    const parsed = parseFloat(raw)
+    return Number.isFinite(parsed) ? parsed : SPINE_DEFAULT_POS
+  }
+
+  private setSpinePos(pos: number): void {
+    document.documentElement.style.setProperty(SPINE_POS_VAR, clampStaff(pos).toFixed(4))
+  }
+
+  private pickOpenThread(): HTMLElement | null {
+    const surface = this.pickVisibleSurface()
+    if (!surface || surface.dataset.chatLanding === 'true') return null
+    return surface.querySelector<HTMLElement>(THREAD)
+  }
+
+  private createSpineHandle(): HTMLDivElement {
+    const el = document.createElement('div')
+    el.id = SPINE_HANDLE_ID
+    el.setAttribute('role', 'separator')
+    el.setAttribute('aria-orientation', 'vertical')
+    el.setAttribute('aria-label', 'Move spine of light')
+    el.tabIndex = 0
+    el.title = 'Drag to move the spine · Double-click to re-centre'
+
+    let dragging = false
+    let innerLeft = 0
+    let innerWidth = 1
+
+    el.addEventListener('pointerdown', (e: PointerEvent) => {
+      if (e.button !== 0) return
+      const thread = el.parentElement
+      if (!thread) return
+      e.preventDefault()
+      dragging = true
+      const rect = thread.getBoundingClientRect()
+      innerLeft = rect.left + 16
+      innerWidth = Math.max(1, rect.width - 32)
+      el.setAttribute('data-dragging', '')
+      el.setPointerCapture?.(e.pointerId)
+    })
+
+    el.addEventListener('pointermove', (e: PointerEvent) => {
+      if (!dragging) return
+      const raw = (e.clientX - innerLeft) / innerWidth
+      this.setSpinePos(raw)
+    })
+
+    const stopDrag = (e: PointerEvent) => {
+      if (!dragging) return
+      dragging = false
+      el.removeAttribute('data-dragging')
+      if (el.hasPointerCapture?.(e.pointerId)) {
+        el.releasePointerCapture(e.pointerId)
+      }
+    }
+    el.addEventListener('pointerup', stopDrag)
+    el.addEventListener('pointercancel', stopDrag)
+
+    el.addEventListener('dblclick', () => {
+      this.resetSpinePos()
+    })
+
+    el.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault()
+        this.setSpinePos(this.readSpinePos() - 0.02)
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault()
+        this.setSpinePos(this.readSpinePos() + 0.02)
+      } else if (e.key === 'Home') {
+        e.preventDefault()
+        this.resetSpinePos()
+      }
+    })
+
+    return el
+  }
+
+  private syncSpineHandle(): void {
+    if (!this.running) return
+    const thread = this.pickOpenThread()
+    if (!thread) {
+      this.removeSpineHandle()
+      return
+    }
+    if (this.spineHandle && this.spineHandle.parentElement === thread && this.spineHandle.isConnected) return
+    this.removeSpineHandle()
+    document.getElementById(SPINE_HANDLE_ID)?.remove()
+    const handle = this.createSpineHandle()
+    thread.appendChild(handle)
+    this.spineHandle = handle
+  }
+
+  private removeSpineHandle(): void {
+    this.spineHandle?.remove()
+    this.spineHandle = null
+  }
+
   private triggerNewChatSweep(): void {
-    if (!this.running || !this.motionOn()) return
+    if (!this.running) return
+    this.resetSpinePos()
+    if (!this.motionOn()) return
     const container = this.apertureContainer()
     if (!container) return
     this.apertureSweepAt = performance.now()
@@ -956,14 +1073,17 @@ class PaganOrrery {
     const next = this.pickLanding()
     if (!next) {
       this.unmount()
+      this.syncSpineHandle()
       return
     }
+    this.removeSpineHandle()
     const fresh = this.landingSeen.get(next) !== true
     this.landingSeen.set(next, true)
     this.mount(next)
     if (fresh) {
       this.restingSeat = null
       this.restingHorizon = null
+      this.resetSpinePos()
     }
     // FIRST: measure resting landing geometry & render static Astrolabe SVG BEFORE any entrance effect.
     this.render()
