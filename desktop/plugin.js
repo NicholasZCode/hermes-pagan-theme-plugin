@@ -510,6 +510,9 @@ var paganOverlay = new PaganOverlay();
 // src/orrery.ts
 var BACKDROP_ID = "pagan-orrery";
 var APERTURE_ID = "pagan-aperture";
+var SPINE_HANDLE_ID = "pagan-spine-handle";
+var SPINE_POS_VAR = "--pg-pos";
+var SPINE_DEFAULT_POS = 0.5;
 var TREE_GROUP = "[data-tree-group]";
 var SURFACE = "[data-chat-surface]";
 var LANDING = "[data-chat-surface][data-chat-landing='true']";
@@ -635,6 +638,7 @@ var PaganOrrery = class {
   apertureEl = null;
   apertureTimer = null;
   apertureSweepAt = 0;
+  spineHandle = null;
   attach(ctx) {
     this.ctx = ctx;
   }
@@ -775,6 +779,9 @@ var PaganOrrery = class {
     this.clearAperture();
     this.apertureSweepAt = 0;
     document.getElementById(APERTURE_ID)?.remove();
+    this.removeSpineHandle();
+    document.getElementById(SPINE_HANDLE_ID)?.remove();
+    document.documentElement.style.removeProperty(SPINE_POS_VAR);
     this.clearSyncTimers();
     this.resizeTimer?.();
     this.resizeTimer = null;
@@ -877,7 +884,7 @@ var PaganOrrery = class {
     const br = bar ? bar.getBoundingClientRect() : null;
     return br && br.height > 0 ? br.bottom - sr.top + 30 : H * 0.62;
   }
-  /** Visible spine crown box (64x42 at top of chat surface + 10px, centered at 33.33% of thread-content). */
+  /** Visible spine crown box (64x42 at top of chat surface + 10px, centered at `--pg-pos`, default 50%). */
   spineCrownBox(surface) {
     const sr = surface.getBoundingClientRect();
     if (sr.width < SPINE_MIN_WIDTH) return null;
@@ -888,7 +895,7 @@ var PaganOrrery = class {
     const cs = getComputedStyle(thread);
     const pl = parseFloat(cs.paddingLeft) || 16;
     const pr = parseFloat(cs.paddingRight) || 16;
-    const pos = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--pg-pos")) || 0.3333;
+    const pos = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(SPINE_POS_VAR)) || SPINE_DEFAULT_POS;
     const spineX = tr.left - sr.left + pl + Math.max(0, tr.width - pl - pr) * pos;
     const topY = Math.max(10, tr.top - sr.top + 10);
     return {
@@ -1146,6 +1153,7 @@ var PaganOrrery = class {
     if (fromSeat && spineTarget && thread) {
       this.flyRookCrown(surface, fromSeat, spineTarget, true, AXIS.climb, AXIS.riseAt, acc, () => {
         surface.removeAttribute("data-pagan-sending");
+        this.syncSpineHandle();
         this.play(
           thread,
           [
@@ -1159,6 +1167,7 @@ var PaganOrrery = class {
       });
     } else {
       surface.removeAttribute("data-pagan-sending");
+      this.syncSpineHandle();
     }
     this.later(FADE_OUT_MS + 20, () => {
       this.unmount();
@@ -1177,8 +1186,99 @@ var PaganOrrery = class {
     if (!target) return null;
     return target.closest(TREE_GROUP) ?? target;
   }
+  resetSpinePos() {
+    document.documentElement.style.setProperty(SPINE_POS_VAR, String(SPINE_DEFAULT_POS));
+  }
+  readSpinePos() {
+    const raw = document.documentElement.style.getPropertyValue(SPINE_POS_VAR) || getComputedStyle(document.documentElement).getPropertyValue(SPINE_POS_VAR);
+    const parsed = parseFloat(raw);
+    return Number.isFinite(parsed) ? parsed : SPINE_DEFAULT_POS;
+  }
+  setSpinePos(pos) {
+    document.documentElement.style.setProperty(SPINE_POS_VAR, clampStaff(pos).toFixed(4));
+  }
+  pickOpenThread() {
+    const surface = this.pickVisibleSurface();
+    if (!surface || surface.dataset.chatLanding === "true") return null;
+    return surface.querySelector(THREAD);
+  }
+  createSpineHandle() {
+    const el = document.createElement("div");
+    el.id = SPINE_HANDLE_ID;
+    el.setAttribute("role", "separator");
+    el.setAttribute("aria-orientation", "vertical");
+    el.setAttribute("aria-label", "Move spine of light");
+    el.tabIndex = 0;
+    el.title = "Drag to move the spine \xB7 Double-click to re-centre";
+    let dragging = false;
+    let innerLeft = 0;
+    let innerWidth = 1;
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      const thread = el.parentElement;
+      if (!thread) return;
+      e.preventDefault();
+      dragging = true;
+      const rect = thread.getBoundingClientRect();
+      innerLeft = rect.left + 16;
+      innerWidth = Math.max(1, rect.width - 32);
+      el.setAttribute("data-dragging", "");
+      el.setPointerCapture?.(e.pointerId);
+    });
+    el.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const raw = (e.clientX - innerLeft) / innerWidth;
+      this.setSpinePos(raw);
+    });
+    const stopDrag = (e) => {
+      if (!dragging) return;
+      dragging = false;
+      el.removeAttribute("data-dragging");
+      if (el.hasPointerCapture?.(e.pointerId)) {
+        el.releasePointerCapture(e.pointerId);
+      }
+    };
+    el.addEventListener("pointerup", stopDrag);
+    el.addEventListener("pointercancel", stopDrag);
+    el.addEventListener("dblclick", () => {
+      this.resetSpinePos();
+    });
+    el.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        this.setSpinePos(this.readSpinePos() - 0.02);
+      } else if (e.key === "ArrowRight") {
+        e.preventDefault();
+        this.setSpinePos(this.readSpinePos() + 0.02);
+      } else if (e.key === "Home") {
+        e.preventDefault();
+        this.resetSpinePos();
+      }
+    });
+    return el;
+  }
+  syncSpineHandle() {
+    if (!this.running) return;
+    const thread = this.pickOpenThread();
+    if (!thread) {
+      this.removeSpineHandle();
+      return;
+    }
+    if (this.spineHandle && this.spineHandle.parentElement === thread && this.spineHandle.isConnected) return;
+    this.removeSpineHandle();
+    document.getElementById(SPINE_HANDLE_ID)?.remove();
+    const handle = this.createSpineHandle();
+    thread.appendChild(handle);
+    this.spineHandle = handle;
+  }
+  removeSpineHandle() {
+    this.spineHandle?.remove();
+    this.spineHandle = null;
+  }
   triggerNewChatSweep() {
-    if (!this.running || !this.motionOn()) return;
+    if (!this.running) return;
+    this.resetSpinePos();
+    if (!this.motionOn()) return;
     const container = this.apertureContainer();
     if (!container) return;
     this.apertureSweepAt = performance.now();
@@ -1232,14 +1332,17 @@ var PaganOrrery = class {
     const next = this.pickLanding();
     if (!next) {
       this.unmount();
+      this.syncSpineHandle();
       return;
     }
+    this.removeSpineHandle();
     const fresh = this.landingSeen.get(next) !== true;
     this.landingSeen.set(next, true);
     this.mount(next);
     if (fresh) {
       this.restingSeat = null;
       this.restingHorizon = null;
+      this.resetSpinePos();
     }
     this.render();
     if (fresh && this.motionOn()) {
@@ -1659,7 +1762,7 @@ ${P} {
   --pg-caps: ${CAPS};
   --pg-ash: ${ASH};
   --pg-type: 1.2;
-  --pg-pos: 0.3333;
+  --pg-pos: 0.5;
   --pg-gap: 26px;
   --pg-star: none;
   --pg-star-text: none;
@@ -1820,7 +1923,8 @@ ${P} [data-slot='aui_sticky-prompt-edge'] { display: none !important; }
 ${P} [data-slot=aui_user-message-root] .composer-human-message { background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding-inline: 0; }
 ${P} [data-slot=aui_user-message-root] [data-slot=aui_user-message-text] { text-align: right; }
 
-/* Spine of Light: static pure-CSS 1/3-2/3 split on wide viewports (zero JS loops, zero extra :has()). */
+/* Spine of Light: pure-CSS split on wide viewports + movable drag handle (zero JS loops, zero extra :has()). */
+${P} #pagan-spine-handle { display: none; }
 @media (min-width: 960px) {
   ${P} ${CHAT_OPEN} [data-slot=aui_thread-content] { position: relative; padding-top: 58px; }
   ${P} ${CHAT_OPEN} [data-slot=aui_thread-content]::before {
@@ -1837,6 +1941,19 @@ ${P} [data-slot=aui_user-message-root] [data-slot=aui_user-message-text] { text-
   }
   ${P} [data-chat-surface][data-pagan-sending] [data-slot=aui_thread-content]::before,
   ${P} [data-chat-surface][data-pagan-sending] [data-slot=aui_thread-content]::after { opacity: 0 !important; }
+  ${P} ${CHAT_OPEN} #pagan-spine-handle {
+    display: block; position: absolute; left: calc(var(--pg-pos) * (100% - 2rem) + 1rem);
+    top: 50px; bottom: 24px; width: 16px; margin-left: -8px; z-index: 45;
+    cursor: col-resize; touch-action: none; outline: none; background: transparent;
+  }
+  ${P} ${CHAT_OPEN} #pagan-spine-handle::after {
+    content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 4px; margin-left: -2px;
+    border-radius: 2px; pointer-events: none; opacity: 0; transition: opacity 0.18s ease;
+    background: linear-gradient(var(--pg-acc), var(--pg-acc) calc(100% - 24px), transparent);
+    box-shadow: 0 0 10px 2px color-mix(in srgb, var(--pg-acc) 75%, transparent), 0 0 22px 4px color-mix(in srgb, var(--pg-acc) 35%, transparent);
+  }
+  ${P} ${CHAT_OPEN} #pagan-spine-handle:is(:hover, :focus-visible, [data-dragging])::after { opacity: 1; }
+  ${P} [data-chat-surface][data-pagan-sending] #pagan-spine-handle { display: none; }
   ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] {
     padding-right: calc((1 - var(--pg-pos)) * 100% + 1rem + var(--pg-gap)) !important;
   }

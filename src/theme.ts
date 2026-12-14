@@ -127,7 +127,7 @@ ${P} {
   --pg-caps: ${CAPS};
   --pg-ash: ${ASH};
   --pg-type: 1.2;
-  --pg-pos: 0.3333;
+  --pg-pos: 0.5;
   --pg-gap: 26px;
   --pg-star: none;
   --pg-star-text: none;
@@ -290,7 +290,8 @@ ${P} [data-slot='aui_sticky-prompt-edge'] { display: none !important; }
 ${P} [data-slot=aui_user-message-root] .composer-human-message { background: transparent; border-color: transparent; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; padding-inline: 0; }
 ${P} [data-slot=aui_user-message-root] [data-slot=aui_user-message-text] { text-align: right; }
 
-/* Spine of Light: static pure-CSS 1/3-2/3 split on wide viewports (zero JS loops, zero extra :has()). */
+/* Spine of Light: pure-CSS split on wide viewports + movable drag handle (zero JS loops, zero extra :has()). */
+${P} #pagan-spine-handle { display: none; }
 @media (min-width: 960px) {
   ${P} ${CHAT_OPEN} [data-slot=aui_thread-content] { position: relative; padding-top: 58px; }
   ${P} ${CHAT_OPEN} [data-slot=aui_thread-content]::before {
@@ -307,6 +308,19 @@ ${P} [data-slot=aui_user-message-root] [data-slot=aui_user-message-text] { text-
   }
   ${P} [data-chat-surface][data-pagan-sending] [data-slot=aui_thread-content]::before,
   ${P} [data-chat-surface][data-pagan-sending] [data-slot=aui_thread-content]::after { opacity: 0 !important; }
+  ${P} ${CHAT_OPEN} #pagan-spine-handle {
+    display: block; position: absolute; left: calc(var(--pg-pos) * (100% - 2rem) + 1rem);
+    top: 50px; bottom: 24px; width: 16px; margin-left: -8px; z-index: 45;
+    cursor: col-resize; touch-action: none; outline: none; background: transparent;
+  }
+  ${P} ${CHAT_OPEN} #pagan-spine-handle::after {
+    content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 4px; margin-left: -2px;
+    border-radius: 2px; pointer-events: none; opacity: 0; transition: opacity 0.18s ease;
+    background: linear-gradient(var(--pg-acc), var(--pg-acc) calc(100% - 24px), transparent);
+    box-shadow: 0 0 10px 2px color-mix(in srgb, var(--pg-acc) 75%, transparent), 0 0 22px 4px color-mix(in srgb, var(--pg-acc) 35%, transparent);
+  }
+  ${P} ${CHAT_OPEN} #pagan-spine-handle:is(:hover, :focus-visible, [data-dragging])::after { opacity: 1; }
+  ${P} [data-chat-surface][data-pagan-sending] #pagan-spine-handle { display: none; }
   ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] {
     padding-right: calc((1 - var(--pg-pos)) * 100% + 1rem + var(--pg-gap)) !important;
   }
