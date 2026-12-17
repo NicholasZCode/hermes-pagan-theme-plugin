@@ -34,7 +34,7 @@ function Row({ label, hint, children }: { label: string; hint: string; children:
   )
 }
 
-function Toggle({ k, label, hint }: { k: 'motion'; label: string; hint: string }) {
+function Toggle({ k, label, hint }: { k: 'motion' | 'split'; label: string; hint: string }) {
   const prefs = usePaganPrefs()
   return (
     <Row hint={hint} label={label}>
@@ -181,6 +181,11 @@ export function PaganControls() {
         </div>
       </Row>
       {prefs.tone === 'sun' ? <SunControls /> : null}
+      <Toggle
+        hint="Your prompts left of the Spine of Light, Hermes’s replies right. Off snaps the spine to the left and runs the chat as one stream. You can also drag the spine far left to snap it, and back right to split again."
+        k="split"
+        label="Side-by-side conversation"
+      />
       <Toggle
         hint="Gentle New Chat Astrolabe fade-in and Send fade-out transitions. Off also follows your system’s reduced motion."
         k="motion"

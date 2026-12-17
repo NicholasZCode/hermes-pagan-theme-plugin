@@ -110,6 +110,11 @@ const PANEL = `[data-tree-group][data-window-end]:not([data-window-start], [data
 /** Open conversation surface (not the New Chat landing screen). */
 const CHAT_OPEN = `[data-chat-surface]:not([data-chat-landing='true'])`
 
+/** Spine of Light layouts: side-by-side split (default), or snapped to the left as one stream. */
+const SPINE_STREAM = `[data-pagan-spine='stream']`
+const SPLIT = `${P}:not(${SPINE_STREAM})`
+const STREAM = `${P}${SPINE_STREAM}`
+
 /** Pagan's animated pieces, frozen under `scope`. */
 const STILL = (scope: string) =>
   [`${scope} ${DOCK}::before`, `${scope} ${DOCK}::after`].join(',\n') +
@@ -129,6 +134,7 @@ ${P} {
   --pg-type: 1.2;
   --pg-pos: 0.5;
   --pg-gap: 26px;
+  --pg-rail: 34px;
   --pg-star: none;
   --pg-star-text: none;
   --pg-caduceus: ${CADUCEUS};
@@ -321,29 +327,44 @@ ${P} #pagan-spine-handle { display: none; }
   }
   ${P} ${CHAT_OPEN} #pagan-spine-handle:is(:hover, :focus-visible, [data-dragging])::after { opacity: 1; }
   ${P} [data-chat-surface][data-pagan-sending] #pagan-spine-handle { display: none; }
-  ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] {
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_user-message-root] {
     padding-right: calc((1 - var(--pg-pos)) * 100% + 1rem + var(--pg-gap)) !important;
   }
-  ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] [data-slot=aui_user-bubble-actions] { align-items: flex-end; }
-  ${P} ${CHAT_OPEN} [data-slot=aui_user-bubble-tail] {
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_user-message-root] [data-slot=aui_user-bubble-actions] { align-items: flex-end; }
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_user-bubble-tail] {
     inset: 0 0 auto auto !important; height: 20px; align-items: center; opacity: 1 !important;
   }
-  ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message { overflow: visible; padding-top: 24px; }
-  ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message::after {
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message { overflow: visible; padding-top: 24px; }
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message::after {
     content: ''; position: absolute; right: calc(-1 * var(--pg-gap) - 4px); top: 6px; width: 8px; height: 8px; box-sizing: border-box;
     border: 1.5px solid var(--pg-acc); border-radius: 50%; background: #000;
   }
-  ${P} ${CHAT_OPEN} [data-slot=aui_response-group] {
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_response-group] {
     position: relative; width: auto; max-width: none;
     margin-left: calc(var(--pg-pos) * 100% + var(--pg-gap));
   }
-  ${P} ${CHAT_OPEN} [data-slot=aui_response-group]::after {
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_response-group]::after {
     content: ''; position: absolute; left: calc(-1 * var(--pg-gap) - 5px); top: 3px; width: 9px; height: 9px;
     background: var(--pg-acc); transform: rotate(45deg); filter: var(--pg-star);
   }
-  ${P} ${CHAT_OPEN} [data-slot=tool-approval-stack] {
+  ${SPLIT} ${CHAT_OPEN} [data-slot=tool-approval-stack] {
     position: relative; z-index: 3; width: min(400px, 92%); max-width: none;
     margin-left: clamp(0px, calc(var(--pg-pos) * 100% - min(200px, 46%)), calc(100% - min(400px, 92%)));
+  }
+
+  /* Snapped to the left: one vertical stream, the spine as a rail down the left edge. */
+  ${STREAM} ${CHAT_OPEN} [data-slot=aui_thread-content] { padding-left: calc(var(--pg-rail) + var(--pg-gap)); }
+  ${STREAM} ${CHAT_OPEN} [data-slot=aui_thread-content]::before,
+  ${STREAM} ${CHAT_OPEN} [data-slot=aui_thread-content]::after,
+  ${STREAM} ${CHAT_OPEN} #pagan-spine-handle { left: var(--pg-rail); }
+  ${STREAM} ${CHAT_OPEN} [data-slot=aui_user-message-root]::before {
+    content: ''; position: absolute; left: calc(1rem - var(--pg-gap) - 4px); top: 14px; width: 8px; height: 8px; box-sizing: border-box;
+    border: 1.5px solid var(--pg-acc); border-radius: 50%; background: #000; pointer-events: none;
+  }
+  ${STREAM} ${CHAT_OPEN} [data-slot=aui_response-group] { position: relative; }
+  ${STREAM} ${CHAT_OPEN} [data-slot=aui_response-group]::after {
+    content: ''; position: absolute; left: calc(-1 * var(--pg-gap) - 5px); top: 3px; width: 9px; height: 9px;
+    background: var(--pg-acc); transform: rotate(45deg); filter: var(--pg-star); pointer-events: none;
   }
 }
 
@@ -507,6 +528,7 @@ ${L} .portal-composer-edge { background: linear-gradient(to right, #fff, var(--p
 ${L} .aui-md { color: #2a261f; }
 ${L} .aui-md code { color: ${INK}; background: #f1eee7; }
 ${L} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message::after { background: #fff; }
+${L} ${CHAT_OPEN} [data-slot=aui_user-message-root]::before { background: #fff; }
 ${L} [data-slot=tool-block][data-tool-row]::before { background: ${RULE}; }
 ${L} [data-slot=tool-block][data-tool-row]::after { background: #fff; }
 ${L} [data-slot=tool-block] [data-slot=tool-title] { color: #6f6a60; }

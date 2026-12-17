@@ -14,6 +14,9 @@ import {
   isPaganThemeName,
   presenceLine,
   SILVER,
+  SPINE_SNAP_AT,
+  SPINE_UNSNAP_AT,
+  spineDrag,
   staffShown,
   toneOfColor
 } from '../src/logic'
@@ -76,6 +79,21 @@ test('the staff: clamped 30-70%, shown only when wanted, wide enough, and not on
   assert.equal(staffShown({ enabled: true, paneWidth: 899, landing: false }), false)
   assert.equal(staffShown({ enabled: true, paneWidth: 1200, landing: true }), false)
   assert.equal(staffShown({ enabled: false, paneWidth: 1200, landing: false }), false)
+})
+
+test('spine snap: dragging far left snaps to one stream, dragging back right splits again', () => {
+  assert.ok(SPINE_SNAP_AT < SPINE_UNSNAP_AT, 'a dead band between snap and un-snap stops flicker')
+  assert.deepEqual(spineDrag(0.4, false), { snapped: false, pos: 0.4 })
+  assert.deepEqual(spineDrag(0.1, false), { snapped: false, pos: 0.15 }, 'the left stop holds until the pointer goes further')
+  assert.equal(spineDrag(0.05, false).snapped, true)
+  assert.equal(spineDrag(-0.3, false).snapped, true, 'past the column edge still snaps')
+  assert.equal(spineDrag(0.1, true).snapped, true, 'inside the dead band a snapped spine stays snapped')
+  assert.deepEqual(spineDrag(0.3, true), { snapped: false, pos: 0.3 }, 'un-snaps and follows the pointer')
+  assert.deepEqual(spineDrag(0.95, true), { snapped: false, pos: 0.7 })
+  assert.equal(spineDrag(Number.NaN, true).snapped, true)
+  assert.equal(DEFAULT_PREFS.split, true, 'side by side by default')
+  assert.equal(sanitizePrefs({ split: false }).split, false)
+  assert.equal(sanitizePrefs({ split: 'no' }).split, true)
 })
 
 test('presence: clock and the voiced line', () => {
@@ -285,6 +303,17 @@ test('custom CSS: every rule is gated on Pagan, lean accents only, zero extra :h
   assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_response-group\\] \\{\\s*position: relative; width: auto; max-width: none;\\s*margin-left: calc\\(var\\(--pg-pos\\) \\* 100% \\+ var\\(--pg-gap\\)\\);\\s*\\}`))
   assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_response-group\\]::after \\{[^}]*transform: rotate\\(45deg\\); filter: var\\(--pg-star\\);`))
   assert.match(css, new RegExp(`${chatOpen} \\[data-slot=tool-approval-stack\\] \\{\\s*position: relative; z-index: 3; width: min\\(400px, 92%\\); max-width: none;`))
+  // Snapped spine: split-only layout rules are gated off, the stream layout puts the spine on a left rail.
+  const split = `:not\\(\\[data-pagan-spine='stream'\\]\\)`
+  const stream = `\\[data-pagan-spine='stream'\\]`
+  assert.match(css, new RegExp(`${split} ${chatOpen} \\[data-slot=aui_user-message-root\\] \\{\\s*padding-right`))
+  assert.match(css, new RegExp(`${split} ${chatOpen} \\[data-slot=aui_response-group\\] \\{\\s*position: relative; width: auto; max-width: none;\\s*margin-left`))
+  assert.match(css, new RegExp(`${split} ${chatOpen} \\[data-slot=tool-approval-stack\\] \\{`))
+  assert.match(css, /--pg-rail:\s*34px;/)
+  assert.match(css, new RegExp(`${stream} ${chatOpen} \\[data-slot=aui_thread-content\\] \\{ padding-left: calc\\(var\\(--pg-rail\\) \\+ var\\(--pg-gap\\)\\); \\}`))
+  assert.match(css, new RegExp(`${stream} ${chatOpen} #pagan-spine-handle \\{ left: var\\(--pg-rail\\); \\}`))
+  assert.match(css, new RegExp(`${stream} ${chatOpen} \\[data-slot=aui_response-group\\]::after \\{`))
+  assert.match(css, new RegExp(`${stream} ${chatOpen} \\[data-slot=aui_user-message-root\\]::before \\{`))
   assert.match(css, new RegExp(`\\[data-pagan-mode='light'\\] ${chatOpen} \\[data-slot=aui_user-message-root\\] \\.composer-human-message::after \\{ background: #fff; \\}`))
   // Chat transcript scrollbar: strictly scoped to [data-slot=aui_thread-viewport], never universal/unscoped.
   assert.match(css, /\[data-slot=aui_thread-viewport\]::-webkit-scrollbar-thumb/)
@@ -479,7 +508,7 @@ test('built desktop/plugin.js imports only the SDK and React, and registers clea
   assert.equal(themes.length, 1)
   assert.equal((themes[0]!.data as { name: string }).name, 'pagan')
   assert.ok(registered.some(c => c.area === 'appearance.extra'))
-  assert.equal(registered.filter(c => c.area === 'palette').length, 2)
+  assert.equal(registered.filter(c => c.area === 'palette').length, 3)
   assert.equal(pages[0]?.title, 'Pagan')
 
   // Sun first (gold or silver by the clock); the accent command cycles to a gold lock, a silver lock,
@@ -655,7 +684,7 @@ test('screen transitions: Horizontal Close -> Open Aperture, microtask first-sen
   assert.match(orrerySrc, /const SPINE_HANDLE_ID = 'pagan-spine-handle'/)
   assert.match(orrerySrc, /const SPINE_POS_VAR = '--pg-pos'/)
   assert.match(orrerySrc, /const SPINE_DEFAULT_POS = 0\.5/)
-  assert.match(orrerySrc, /getComputedStyle\(document\.documentElement\)\.getPropertyValue\(SPINE_POS_VAR\)\) \|\| SPINE_DEFAULT_POS/)
+  assert.match(orrerySrc, /parseFloat\(rootCs\.getPropertyValue\(SPINE_POS_VAR\)\) \|\| SPINE_DEFAULT_POS/)
   assert.match(orrerySrc, /document\.documentElement\.style\.setProperty\(SPINE_POS_VAR, String\(SPINE_DEFAULT_POS\)\)/)
   assert.match(orrerySrc, /document\.documentElement\.style\.setProperty\(SPINE_POS_VAR, clampStaff\(pos\)\.toFixed\(4\)\)/)
   assert.match(orrerySrc, /document\.documentElement\.style\.removeProperty\(SPINE_POS_VAR\)/)
@@ -675,6 +704,12 @@ test('screen transitions: Horizontal Close -> Open Aperture, microtask first-sen
   assert.match(orrerySrc, /e\.key === 'ArrowLeft'/)
   assert.match(orrerySrc, /e\.key === 'ArrowRight'/)
   assert.match(orrerySrc, /e\.key === 'Home'/)
+  // Snap to one stream: persisted split pref mirrored to <html data-pagan-spine='stream'>, cleared on deactivate
+  assert.match(orrerySrc, /const SPINE_MODE_ATTR = 'data-pagan-spine'/)
+  assert.match(orrerySrc, /const step = spineDrag\(raw, this\.spineSnapped\(\)\)/)
+  assert.match(orrerySrc, /updatePrefs\(\{ split: !snapped \}\)/)
+  assert.match(orrerySrc, /root\.setAttribute\(SPINE_MODE_ATTR, 'stream'\)/)
+  assert.match(orrerySrc, /document\.documentElement\.removeAttribute\(SPINE_MODE_ATTR\)/)
   assert.match(orrerySrc, /this\.syncSpineHandle\(\)/)
   assert.match(orrerySrc, /this\.removeSpineHandle\(\)/)
   // Clean reset in deactivate()
