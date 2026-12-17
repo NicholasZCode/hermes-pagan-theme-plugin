@@ -74,6 +74,22 @@ export function clampStaff(value: number): number {
   return Math.min(STAFF_MAX, Math.max(STAFF_MIN, value))
 }
 
+/** Dragging the pointer this far left (share of the conversation's width) snaps the spine to the
+ *  left edge and the conversation becomes one vertical stream. */
+export const SPINE_SNAP_AT = 0.06
+/** Dragging a snapped spine back right past the staff's left stop restores the split. */
+export const SPINE_UNSNAP_AT = STAFF_MIN
+
+/**
+ * One drag step of the Spine of Light. `raw` is the pointer's share of the conversation's width;
+ * `snapped` is the current state. The gap between SNAP_AT and UNSNAP_AT keeps it from flickering.
+ */
+export function spineDrag(raw: number, snapped: boolean): { snapped: boolean; pos: number } {
+  if (!Number.isFinite(raw)) return { snapped, pos: 0.5 }
+  if (snapped) return raw >= SPINE_UNSNAP_AT ? { snapped: false, pos: clampStaff(raw) } : { snapped: true, pos: STAFF_MIN }
+  return raw <= SPINE_SNAP_AT ? { snapped: true, pos: STAFF_MIN } : { snapped: false, pos: clampStaff(raw) }
+}
+
 /** The staff divides the conversation only when it is wanted, the pane is wide enough and a chat is open. */
 export function staffShown(params: { enabled: boolean; paneWidth: number; landing: boolean }): boolean {
   return params.enabled && !params.landing && params.paneWidth >= STAFF_MIN_PANE_PX

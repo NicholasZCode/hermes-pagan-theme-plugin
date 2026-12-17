@@ -16,6 +16,9 @@ export interface PaganPrefs {
   motion: boolean
   /** The CHATS section (chats outside any project) folded away in the side nav. */
   chatsFolded: boolean
+  /** Side by side (prompts left of the spine, replies right). Off: the spine snaps to the left edge
+   *  and the conversation runs as one vertical stream. */
+  split: boolean
 }
 
 export const DEFAULT_PREFS: PaganPrefs = {
@@ -25,7 +28,8 @@ export const DEFAULT_PREFS: PaganPrefs = {
   staffPos: 0.5,
   presence: true,
   motion: true,
-  chatsFolded: false
+  chatsFolded: false,
+  split: true
 }
 
 export const TONE_CHOICES: ReadonlyArray<readonly [ToneChoice, string]> = [
@@ -59,7 +63,8 @@ export function sanitizePrefs(raw: unknown): PaganPrefs {
     staffPos: typeof v.staffPos === 'number' ? Math.round(clampStaff(v.staffPos) * 1000) / 1000 : DEFAULT_PREFS.staffPos,
     presence: bool(v.presence, DEFAULT_PREFS.presence),
     motion: bool(v.motion, DEFAULT_PREFS.motion),
-    chatsFolded: bool(v.chatsFolded, DEFAULT_PREFS.chatsFolded)
+    chatsFolded: bool(v.chatsFolded, DEFAULT_PREFS.chatsFolded),
+    split: bool(v.split, DEFAULT_PREFS.split)
   }
 }
 

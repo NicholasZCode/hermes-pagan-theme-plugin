@@ -8,10 +8,12 @@ import {
   LANDING_CROWN,
   rgbOf,
   rookLegs,
-  STAFF_CROWN
+  spineDrag,
+  STAFF_CROWN,
+  STAFF_MIN
 } from './logic'
 import { isExplicitNewChatTarget } from './overlay'
-import { getPrefs, subscribePrefs } from './prefs'
+import { getPrefs, subscribePrefs, updatePrefs } from './prefs'
 
 /*
  * Static "Astrolabe Ring + Caduceus Crown" SVG backdrop for the New Chat landing ONLY,
@@ -35,6 +37,12 @@ const APERTURE_ID = 'pagan-aperture'
 const SPINE_HANDLE_ID = 'pagan-spine-handle'
 const SPINE_POS_VAR = '--pg-pos'
 const SPINE_DEFAULT_POS = 0.5
+/** `<html>` attribute the theme keys the one-stream layout on (absent = side-by-side split). */
+const SPINE_MODE_ATTR = 'data-pagan-spine'
+const SPINE_RAIL_VAR = '--pg-rail'
+const SPINE_RAIL_DEFAULT = 34
+const SPINE_TITLE_SPLIT = 'Drag to move the spine · Drag far left to snap into one stream · Double-click to re-centre'
+const SPINE_TITLE_STREAM = 'Drag right to split the conversation again · Double-click to split at the centre'
 const TREE_GROUP = '[data-tree-group]'
 const SURFACE = '[data-chat-surface]'
 const LANDING = "[data-chat-surface][data-chat-landing='true']"
@@ -292,7 +300,9 @@ class PaganOrrery {
       attributeFilter: ['data-hermes-theme', 'data-shell', 'data-pagan-mode', 'data-pagan-tone', 'style']
     })
     const offPrefs = subscribePrefs(() => {
-      if (this.running) this.render()
+      if (!this.running) return
+      this.applySpineMode()
+      this.render()
     })
     sync()
     return () => {
@@ -316,6 +326,7 @@ class PaganOrrery {
     if (this.running || !this.ctx) return
     this.running = true
     const ctx = this.ctx
+    this.applySpineMode()
 
     if (typeof ResizeObserver !== 'undefined') {
       const obs = new ResizeObserver(() => this.scheduleRender())
@@ -424,6 +435,7 @@ class PaganOrrery {
     this.removeSpineHandle()
     document.getElementById(SPINE_HANDLE_ID)?.remove()
     document.documentElement.style.removeProperty(SPINE_POS_VAR)
+    document.documentElement.removeAttribute(SPINE_MODE_ATTR)
     this.clearSyncTimers()
     this.resizeTimer?.()
     this.resizeTimer = null
@@ -556,8 +568,11 @@ class PaganOrrery {
     const cs = getComputedStyle(thread)
     const pl = parseFloat(cs.paddingLeft) || 16
     const pr = parseFloat(cs.paddingRight) || 16
-    const pos = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(SPINE_POS_VAR)) || SPINE_DEFAULT_POS
-    const spineX = tr.left - sr.left + pl + Math.max(0, tr.width - pl - pr) * pos
+    const rootCs = getComputedStyle(document.documentElement)
+    const pos = parseFloat(rootCs.getPropertyValue(SPINE_POS_VAR)) || SPINE_DEFAULT_POS
+    const spineX = this.spineSnapped()
+      ? tr.left - sr.left + (parseFloat(rootCs.getPropertyValue(SPINE_RAIL_VAR)) || SPINE_RAIL_DEFAULT)
+      : tr.left - sr.left + pl + Math.max(0, tr.width - pl - pr) * pos
     const topY = Math.max(10, tr.top - sr.top + 10)
     return {
       x: spineX - STAFF_CROWN.w / 2,
@@ -921,6 +936,32 @@ class PaganOrrery {
     document.documentElement.style.setProperty(SPINE_POS_VAR, clampStaff(pos).toFixed(4))
   }
 
+  /** Snapped to the left edge: the conversation runs as one vertical stream. */
+  private spineSnapped(): boolean {
+    return !getPrefs().split
+  }
+
+  /** Snap (one stream) or un-snap (side by side). Persisted, so the choice survives new chats and restarts. */
+  private setSpineSnapped(snapped: boolean): void {
+    if (this.spineSnapped() === snapped) return
+    updatePrefs({ split: !snapped })
+  }
+
+  /** Mirror the `split` pref onto `<html>` for the theme's CSS (same-value writes skipped). */
+  private applySpineMode(): void {
+    const root = document.documentElement
+    const snapped = this.spineSnapped()
+    if (snapped !== root.hasAttribute(SPINE_MODE_ATTR)) {
+      if (snapped) root.setAttribute(SPINE_MODE_ATTR, 'stream')
+      else root.removeAttribute(SPINE_MODE_ATTR)
+    }
+    const handle = this.spineHandle
+    if (handle) {
+      const title = snapped ? SPINE_TITLE_STREAM : SPINE_TITLE_SPLIT
+      if (handle.title !== title) handle.title = title
+    }
+  }
+
   private pickOpenThread(): HTMLElement | null {
     const surface = this.pickVisibleSurface()
     if (!surface || surface.dataset.chatLanding === 'true') return null
@@ -934,7 +975,7 @@ class PaganOrrery {
     el.setAttribute('aria-orientation', 'vertical')
     el.setAttribute('aria-label', 'Move spine of light')
     el.tabIndex = 0
-    el.title = 'Drag to move the spine · Double-click to re-centre'
+    el.title = this.spineSnapped() ? SPINE_TITLE_STREAM : SPINE_TITLE_SPLIT
 
     let dragging = false
     let innerLeft = 0
@@ -956,7 +997,9 @@ class PaganOrrery {
     el.addEventListener('pointermove', (e: PointerEvent) => {
       if (!dragging) return
       const raw = (e.clientX - innerLeft) / innerWidth
-      this.setSpinePos(raw)
+      const step = spineDrag(raw, this.spineSnapped())
+      if (!step.snapped) this.setSpinePos(step.pos)
+      this.setSpineSnapped(step.snapped)
     })
 
     const stopDrag = (e: PointerEvent) => {
@@ -972,18 +1015,28 @@ class PaganOrrery {
 
     el.addEventListener('dblclick', () => {
       this.resetSpinePos()
+      this.setSpineSnapped(false)
     })
 
     el.addEventListener('keydown', (e: KeyboardEvent) => {
       if (e.key === 'ArrowLeft') {
         e.preventDefault()
-        this.setSpinePos(this.readSpinePos() - 0.02)
+        if (this.spineSnapped()) return
+        const pos = this.readSpinePos()
+        if (pos <= STAFF_MIN + 1e-4) this.setSpineSnapped(true)
+        else this.setSpinePos(pos - 0.02)
       } else if (e.key === 'ArrowRight') {
         e.preventDefault()
-        this.setSpinePos(this.readSpinePos() + 0.02)
+        if (this.spineSnapped()) {
+          this.setSpinePos(STAFF_MIN)
+          this.setSpineSnapped(false)
+        } else {
+          this.setSpinePos(this.readSpinePos() + 0.02)
+        }
       } else if (e.key === 'Home') {
         e.preventDefault()
         this.resetSpinePos()
+        this.setSpineSnapped(false)
       }
     })
 

@@ -50,6 +50,13 @@ function clampStaff(value) {
   if (!Number.isFinite(value)) return 0.5;
   return Math.min(STAFF_MAX, Math.max(STAFF_MIN, value));
 }
+var SPINE_SNAP_AT = 0.06;
+var SPINE_UNSNAP_AT = STAFF_MIN;
+function spineDrag(raw, snapped) {
+  if (!Number.isFinite(raw)) return { snapped, pos: 0.5 };
+  if (snapped) return raw >= SPINE_UNSNAP_AT ? { snapped: false, pos: clampStaff(raw) } : { snapped: true, pos: STAFF_MIN };
+  return raw <= SPINE_SNAP_AT ? { snapped: true, pos: STAFF_MIN } : { snapped: false, pos: clampStaff(raw) };
+}
 function staffShown(params) {
   return params.enabled && !params.landing && params.paneWidth >= STAFF_MIN_PANE_PX;
 }
@@ -206,7 +213,8 @@ var DEFAULT_PREFS = {
   staffPos: 0.5,
   presence: true,
   motion: true,
-  chatsFolded: false
+  chatsFolded: false,
+  split: true
 };
 var TONE_CHOICES = [
   ["sun", "Sun"],
@@ -228,7 +236,8 @@ function sanitizePrefs(raw) {
     staffPos: typeof v.staffPos === "number" ? Math.round(clampStaff(v.staffPos) * 1e3) / 1e3 : DEFAULT_PREFS.staffPos,
     presence: bool(v.presence, DEFAULT_PREFS.presence),
     motion: bool(v.motion, DEFAULT_PREFS.motion),
-    chatsFolded: bool(v.chatsFolded, DEFAULT_PREFS.chatsFolded)
+    chatsFolded: bool(v.chatsFolded, DEFAULT_PREFS.chatsFolded),
+    split: bool(v.split, DEFAULT_PREFS.split)
   };
 }
 function migrateLegacyPrefs(raw) {
@@ -513,6 +522,11 @@ var APERTURE_ID = "pagan-aperture";
 var SPINE_HANDLE_ID = "pagan-spine-handle";
 var SPINE_POS_VAR = "--pg-pos";
 var SPINE_DEFAULT_POS = 0.5;
+var SPINE_MODE_ATTR = "data-pagan-spine";
+var SPINE_RAIL_VAR = "--pg-rail";
+var SPINE_RAIL_DEFAULT = 34;
+var SPINE_TITLE_SPLIT = "Drag to move the spine \xB7 Drag far left to snap into one stream \xB7 Double-click to re-centre";
+var SPINE_TITLE_STREAM = "Drag right to split the conversation again \xB7 Double-click to split at the centre";
 var TREE_GROUP = "[data-tree-group]";
 var SURFACE = "[data-chat-surface]";
 var LANDING = "[data-chat-surface][data-chat-landing='true']";
@@ -664,7 +678,9 @@ var PaganOrrery = class {
       attributeFilter: ["data-hermes-theme", "data-shell", "data-pagan-mode", "data-pagan-tone", "style"]
     });
     const offPrefs = subscribePrefs(() => {
-      if (this.running) this.render();
+      if (!this.running) return;
+      this.applySpineMode();
+      this.render();
     });
     sync();
     return () => {
@@ -685,6 +701,7 @@ var PaganOrrery = class {
     if (this.running || !this.ctx) return;
     this.running = true;
     const ctx = this.ctx;
+    this.applySpineMode();
     if (typeof ResizeObserver !== "undefined") {
       const obs = new ResizeObserver(() => this.scheduleRender());
       this.resizeObs = obs;
@@ -782,6 +799,7 @@ var PaganOrrery = class {
     this.removeSpineHandle();
     document.getElementById(SPINE_HANDLE_ID)?.remove();
     document.documentElement.style.removeProperty(SPINE_POS_VAR);
+    document.documentElement.removeAttribute(SPINE_MODE_ATTR);
     this.clearSyncTimers();
     this.resizeTimer?.();
     this.resizeTimer = null;
@@ -895,8 +913,9 @@ var PaganOrrery = class {
     const cs = getComputedStyle(thread);
     const pl = parseFloat(cs.paddingLeft) || 16;
     const pr = parseFloat(cs.paddingRight) || 16;
-    const pos = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(SPINE_POS_VAR)) || SPINE_DEFAULT_POS;
-    const spineX = tr.left - sr.left + pl + Math.max(0, tr.width - pl - pr) * pos;
+    const rootCs = getComputedStyle(document.documentElement);
+    const pos = parseFloat(rootCs.getPropertyValue(SPINE_POS_VAR)) || SPINE_DEFAULT_POS;
+    const spineX = this.spineSnapped() ? tr.left - sr.left + (parseFloat(rootCs.getPropertyValue(SPINE_RAIL_VAR)) || SPINE_RAIL_DEFAULT) : tr.left - sr.left + pl + Math.max(0, tr.width - pl - pr) * pos;
     const topY = Math.max(10, tr.top - sr.top + 10);
     return {
       x: spineX - STAFF_CROWN.w / 2,
@@ -1197,6 +1216,29 @@ var PaganOrrery = class {
   setSpinePos(pos) {
     document.documentElement.style.setProperty(SPINE_POS_VAR, clampStaff(pos).toFixed(4));
   }
+  /** Snapped to the left edge: the conversation runs as one vertical stream. */
+  spineSnapped() {
+    return !getPrefs().split;
+  }
+  /** Snap (one stream) or un-snap (side by side). Persisted, so the choice survives new chats and restarts. */
+  setSpineSnapped(snapped) {
+    if (this.spineSnapped() === snapped) return;
+    updatePrefs({ split: !snapped });
+  }
+  /** Mirror the `split` pref onto `<html>` for the theme's CSS (same-value writes skipped). */
+  applySpineMode() {
+    const root = document.documentElement;
+    const snapped = this.spineSnapped();
+    if (snapped !== root.hasAttribute(SPINE_MODE_ATTR)) {
+      if (snapped) root.setAttribute(SPINE_MODE_ATTR, "stream");
+      else root.removeAttribute(SPINE_MODE_ATTR);
+    }
+    const handle = this.spineHandle;
+    if (handle) {
+      const title = snapped ? SPINE_TITLE_STREAM : SPINE_TITLE_SPLIT;
+      if (handle.title !== title) handle.title = title;
+    }
+  }
   pickOpenThread() {
     const surface = this.pickVisibleSurface();
     if (!surface || surface.dataset.chatLanding === "true") return null;
@@ -1209,7 +1251,7 @@ var PaganOrrery = class {
     el.setAttribute("aria-orientation", "vertical");
     el.setAttribute("aria-label", "Move spine of light");
     el.tabIndex = 0;
-    el.title = "Drag to move the spine \xB7 Double-click to re-centre";
+    el.title = this.spineSnapped() ? SPINE_TITLE_STREAM : SPINE_TITLE_SPLIT;
     let dragging = false;
     let innerLeft = 0;
     let innerWidth = 1;
@@ -1228,7 +1270,9 @@ var PaganOrrery = class {
     el.addEventListener("pointermove", (e) => {
       if (!dragging) return;
       const raw = (e.clientX - innerLeft) / innerWidth;
-      this.setSpinePos(raw);
+      const step = spineDrag(raw, this.spineSnapped());
+      if (!step.snapped) this.setSpinePos(step.pos);
+      this.setSpineSnapped(step.snapped);
     });
     const stopDrag = (e) => {
       if (!dragging) return;
@@ -1242,17 +1286,27 @@ var PaganOrrery = class {
     el.addEventListener("pointercancel", stopDrag);
     el.addEventListener("dblclick", () => {
       this.resetSpinePos();
+      this.setSpineSnapped(false);
     });
     el.addEventListener("keydown", (e) => {
       if (e.key === "ArrowLeft") {
         e.preventDefault();
-        this.setSpinePos(this.readSpinePos() - 0.02);
+        if (this.spineSnapped()) return;
+        const pos = this.readSpinePos();
+        if (pos <= STAFF_MIN + 1e-4) this.setSpineSnapped(true);
+        else this.setSpinePos(pos - 0.02);
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        this.setSpinePos(this.readSpinePos() + 0.02);
+        if (this.spineSnapped()) {
+          this.setSpinePos(STAFF_MIN);
+          this.setSpineSnapped(false);
+        } else {
+          this.setSpinePos(this.readSpinePos() + 0.02);
+        }
       } else if (e.key === "Home") {
         e.preventDefault();
         this.resetSpinePos();
+        this.setSpineSnapped(false);
       }
     });
     return el;
@@ -1750,6 +1804,9 @@ var P = `:root:root[data-shell='portal'][data-custom-skin]:is([data-hermes-theme
 var DOCK2 = `[data-chat-landing='true'] [data-slot='composer-dock'][data-redesigned-composer]:not([data-popped-out])`;
 var PANEL = `[data-tree-group][data-window-end]:not([data-window-start], [data-pane-host], [data-composer-owner], [data-zone-pane='sessions'])`;
 var CHAT_OPEN = `[data-chat-surface]:not([data-chat-landing='true'])`;
+var SPINE_STREAM = `[data-pagan-spine='stream']`;
+var SPLIT = `${P}:not(${SPINE_STREAM})`;
+var STREAM = `${P}${SPINE_STREAM}`;
 var STILL = (scope) => [`${scope} ${DOCK2}::before`, `${scope} ${DOCK2}::after`].join(",\n") + ` { animation: none !important; }
 ${scope} #pagan-aperture { display: none !important; }`;
 var TOKENS = `
@@ -1764,6 +1821,7 @@ ${P} {
   --pg-type: 1.2;
   --pg-pos: 0.5;
   --pg-gap: 26px;
+  --pg-rail: 34px;
   --pg-star: none;
   --pg-star-text: none;
   --pg-caduceus: ${CADUCEUS};
@@ -1954,29 +2012,44 @@ ${P} #pagan-spine-handle { display: none; }
   }
   ${P} ${CHAT_OPEN} #pagan-spine-handle:is(:hover, :focus-visible, [data-dragging])::after { opacity: 1; }
   ${P} [data-chat-surface][data-pagan-sending] #pagan-spine-handle { display: none; }
-  ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] {
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_user-message-root] {
     padding-right: calc((1 - var(--pg-pos)) * 100% + 1rem + var(--pg-gap)) !important;
   }
-  ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] [data-slot=aui_user-bubble-actions] { align-items: flex-end; }
-  ${P} ${CHAT_OPEN} [data-slot=aui_user-bubble-tail] {
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_user-message-root] [data-slot=aui_user-bubble-actions] { align-items: flex-end; }
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_user-bubble-tail] {
     inset: 0 0 auto auto !important; height: 20px; align-items: center; opacity: 1 !important;
   }
-  ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message { overflow: visible; padding-top: 24px; }
-  ${P} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message::after {
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message { overflow: visible; padding-top: 24px; }
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message::after {
     content: ''; position: absolute; right: calc(-1 * var(--pg-gap) - 4px); top: 6px; width: 8px; height: 8px; box-sizing: border-box;
     border: 1.5px solid var(--pg-acc); border-radius: 50%; background: #000;
   }
-  ${P} ${CHAT_OPEN} [data-slot=aui_response-group] {
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_response-group] {
     position: relative; width: auto; max-width: none;
     margin-left: calc(var(--pg-pos) * 100% + var(--pg-gap));
   }
-  ${P} ${CHAT_OPEN} [data-slot=aui_response-group]::after {
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_response-group]::after {
     content: ''; position: absolute; left: calc(-1 * var(--pg-gap) - 5px); top: 3px; width: 9px; height: 9px;
     background: var(--pg-acc); transform: rotate(45deg); filter: var(--pg-star);
   }
-  ${P} ${CHAT_OPEN} [data-slot=tool-approval-stack] {
+  ${SPLIT} ${CHAT_OPEN} [data-slot=tool-approval-stack] {
     position: relative; z-index: 3; width: min(400px, 92%); max-width: none;
     margin-left: clamp(0px, calc(var(--pg-pos) * 100% - min(200px, 46%)), calc(100% - min(400px, 92%)));
+  }
+
+  /* Snapped to the left: one vertical stream, the spine as a rail down the left edge. */
+  ${STREAM} ${CHAT_OPEN} [data-slot=aui_thread-content] { padding-left: calc(var(--pg-rail) + var(--pg-gap)); }
+  ${STREAM} ${CHAT_OPEN} [data-slot=aui_thread-content]::before,
+  ${STREAM} ${CHAT_OPEN} [data-slot=aui_thread-content]::after,
+  ${STREAM} ${CHAT_OPEN} #pagan-spine-handle { left: var(--pg-rail); }
+  ${STREAM} ${CHAT_OPEN} [data-slot=aui_user-message-root]::before {
+    content: ''; position: absolute; left: calc(1rem - var(--pg-gap) - 4px); top: 14px; width: 8px; height: 8px; box-sizing: border-box;
+    border: 1.5px solid var(--pg-acc); border-radius: 50%; background: #000; pointer-events: none;
+  }
+  ${STREAM} ${CHAT_OPEN} [data-slot=aui_response-group] { position: relative; }
+  ${STREAM} ${CHAT_OPEN} [data-slot=aui_response-group]::after {
+    content: ''; position: absolute; left: calc(-1 * var(--pg-gap) - 5px); top: 3px; width: 9px; height: 9px;
+    background: var(--pg-acc); transform: rotate(45deg); filter: var(--pg-star); pointer-events: none;
   }
 }
 
@@ -2137,6 +2210,7 @@ ${L} .portal-composer-edge { background: linear-gradient(to right, #fff, var(--p
 ${L} .aui-md { color: #2a261f; }
 ${L} .aui-md code { color: ${INK}; background: #f1eee7; }
 ${L} ${CHAT_OPEN} [data-slot=aui_user-message-root] .composer-human-message::after { background: #fff; }
+${L} ${CHAT_OPEN} [data-slot=aui_user-message-root]::before { background: #fff; }
 ${L} [data-slot=tool-block][data-tool-row]::before { background: ${RULE}; }
 ${L} [data-slot=tool-block][data-tool-row]::after { background: #fff; }
 ${L} [data-slot=tool-block] [data-slot=tool-title] { color: #6f6a60; }
@@ -2336,6 +2410,14 @@ function PaganControls() {
     /* @__PURE__ */ jsx(
       Toggle,
       {
+        hint: "Your prompts left of the Spine of Light, Hermes\u2019s replies right. Off snaps the spine to the left and runs the chat as one stream. You can also drag the spine far left to snap it, and back right to split again.",
+        k: "split",
+        label: "Side-by-side conversation"
+      }
+    ),
+    /* @__PURE__ */ jsx(
+      Toggle,
+      {
         hint: "Gentle New Chat Astrolabe fade-in and Send fade-out transitions. Off also follows your system\u2019s reduced motion.",
         k: "motion",
         label: "Motion"
@@ -2407,6 +2489,14 @@ function paletteCommands() {
         const order = TONE_CHOICES.map(([id]) => id);
         updatePrefs({ tone: order[(order.indexOf(getPrefs().tone) + 1) % order.length] });
       }
+    },
+    {
+      id: "pagan.toggle-split",
+      label: "Pagan: Toggle side-by-side / single-stream chat",
+      keywords: ["pagan", "spine", "split", "stream", "layout", "side", "snap", "column"],
+      run: () => {
+        updatePrefs({ split: !getPrefs().split });
+      }
     }
   ];
   return commands.map((data) => ({ id: data.id, area: PALETTE_AREA, data }));
@@ -2472,6 +2562,8 @@ export {
   GLIDE,
   PAGAN_CUSTOM_CSS,
   SETTLE,
+  SPINE_SNAP_AT,
+  SPINE_UNSNAP_AT,
   accentsFor,
   buildAstrolabeSvg,
   buildPaganTheme,
@@ -2491,6 +2583,7 @@ export {
   rgbOf,
   sanitizePrefs,
   sendPhases,
+  spineDrag,
   staffShown,
   sunDay,
   syzygyAngle,

@@ -24,6 +24,9 @@ export {
   chooseHost,
   clampStaff,
   clock,
+  spineDrag,
+  SPINE_SNAP_AT,
+  SPINE_UNSNAP_AT,
   isPaganThemeName,
   presenceLine,
   staffShown,
@@ -47,6 +50,14 @@ function paletteCommands(): Array<{ id: string; area: string; data: PaletteContr
       run: () => {
         const order = TONE_CHOICES.map(([id]) => id)
         updatePrefs({ tone: order[(order.indexOf(getPrefs().tone) + 1) % order.length]! })
+      }
+    },
+    {
+      id: 'pagan.toggle-split',
+      label: 'Pagan: Toggle side-by-side / single-stream chat',
+      keywords: ['pagan', 'spine', 'split', 'stream', 'layout', 'side', 'snap', 'column'],
+      run: () => {
+        updatePrefs({ split: !getPrefs().split })
       }
     }
   ]
