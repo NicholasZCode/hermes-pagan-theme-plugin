@@ -39,6 +39,11 @@ const SPINE_POS_VAR = '--pg-pos'
 const SPINE_DEFAULT_POS = 0.5
 /** `<html>` attribute the theme keys the one-stream layout on (absent = side-by-side split). */
 const SPINE_MODE_ATTR = 'data-pagan-spine'
+/** `<html>` attribute that brings Desktop's agent badge back (absent = hidden under Pagan). */
+const BADGE_ATTR = 'data-pagan-badge'
+/** The crown pinned at the head of the chat, mounted beside the scroller so it never scrolls away. */
+const CROWN_ID = 'pagan-crown'
+const VIEWPORT = "[data-slot='aui_thread-viewport']"
 const SPINE_RAIL_VAR = '--pg-rail'
 const SPINE_RAIL_DEFAULT = 34
 const SPINE_TITLE_SPLIT = 'Drag to move the spine · Drag far left to snap into one stream · Double-click to re-centre'
@@ -273,6 +278,9 @@ class PaganOrrery {
   private apertureTimer: (() => void) | null = null
   private apertureSweepAt = 0
   private spineHandle: HTMLDivElement | null = null
+  private crown: HTMLDivElement | null = null
+  private crownThread: HTMLElement | null = null
+  private crownObs: ResizeObserver | null = null
 
   attach(ctx: PluginContext): void {
     this.ctx = ctx
@@ -436,6 +444,8 @@ class PaganOrrery {
     document.getElementById(SPINE_HANDLE_ID)?.remove()
     document.documentElement.style.removeProperty(SPINE_POS_VAR)
     document.documentElement.removeAttribute(SPINE_MODE_ATTR)
+    document.documentElement.removeAttribute(BADGE_ATTR)
+    document.getElementById(CROWN_ID)?.remove()
     this.clearSyncTimers()
     this.resizeTimer?.()
     this.resizeTimer = null
@@ -557,7 +567,7 @@ class PaganOrrery {
     return br && br.height > 0 ? br.bottom - sr.top + 30 : H * 0.62
   }
 
-  /** Visible spine crown box (64x42 at top of chat surface + 10px, centered at `--pg-pos`, default 50%). */
+  /** Pinned crown box (64x42, 10px below the top of the chat scroller, centered on the spine at `--pg-pos`). */
   private spineCrownBox(surface: HTMLElement): Box | null {
     const sr = surface.getBoundingClientRect()
     if (sr.width < SPINE_MIN_WIDTH) return null
@@ -573,7 +583,8 @@ class PaganOrrery {
     const spineX = this.spineSnapped()
       ? tr.left - sr.left + (parseFloat(rootCs.getPropertyValue(SPINE_RAIL_VAR)) || SPINE_RAIL_DEFAULT)
       : tr.left - sr.left + pl + Math.max(0, tr.width - pl - pr) * pos
-    const topY = Math.max(10, tr.top - sr.top + 10)
+    const vr = (thread.closest<HTMLElement>(VIEWPORT) ?? thread).getBoundingClientRect()
+    const topY = Math.max(10, vr.top - sr.top + 10)
     return {
       x: spineX - STAFF_CROWN.w / 2,
       y: topY,
@@ -876,11 +887,11 @@ class PaganOrrery {
     })
 
     // Transient flying caduceus crown does the upward rook-move to the spine head, then hands off
-    // seamlessly to the pure-CSS crown on [data-slot=aui_thread-content]::after.
+    // seamlessly to the pinned crown (#pagan-crown) at the head of the chat.
     const spineTarget = this.spineCrownBox(surface)
     if (fromSeat && spineTarget && thread) {
       this.flyRookCrown(surface, fromSeat, spineTarget, true, AXIS.climb, AXIS.riseAt, acc, () => {
-        // Reveal pure-CSS crown & spine and fire the spine in the exact same task that removes the flying crown.
+        // Reveal the pinned crown & spine and fire the spine in the exact same task that removes the flying crown.
         surface.removeAttribute('data-pagan-sending')
         this.syncSpineHandle()
         this.play(
@@ -947,9 +958,14 @@ class PaganOrrery {
     updatePrefs({ split: !snapped })
   }
 
-  /** Mirror the `split` pref onto `<html>` for the theme's CSS (same-value writes skipped). */
+  /** Mirror the `split` and `agentBadge` prefs onto `<html>` for the theme's CSS (same-value writes skipped). */
   private applySpineMode(): void {
     const root = document.documentElement
+    const badge = getPrefs().agentBadge
+    if (badge !== root.hasAttribute(BADGE_ATTR)) {
+      if (badge) root.setAttribute(BADGE_ATTR, 'show')
+      else root.removeAttribute(BADGE_ATTR)
+    }
     const snapped = this.spineSnapped()
     if (snapped !== root.hasAttribute(SPINE_MODE_ATTR)) {
       if (snapped) root.setAttribute(SPINE_MODE_ATTR, 'stream')
@@ -1050,17 +1066,75 @@ class PaganOrrery {
       this.removeSpineHandle()
       return
     }
-    if (this.spineHandle && this.spineHandle.parentElement === thread && this.spineHandle.isConnected) return
-    this.removeSpineHandle()
-    document.getElementById(SPINE_HANDLE_ID)?.remove()
-    const handle = this.createSpineHandle()
-    thread.appendChild(handle)
-    this.spineHandle = handle
+    if (!(this.spineHandle && this.spineHandle.parentElement === thread && this.spineHandle.isConnected)) {
+      this.spineHandle?.remove()
+      this.spineHandle = null
+      document.getElementById(SPINE_HANDLE_ID)?.remove()
+      const handle = this.createSpineHandle()
+      thread.appendChild(handle)
+      this.spineHandle = handle
+    }
+    this.syncCrown(thread)
   }
 
   private removeSpineHandle(): void {
     this.spineHandle?.remove()
     this.spineHandle = null
+    this.removeCrown()
+  }
+
+  /** Mount the pinned crown beside the chat scroller (its non-scrolling parent) and keep it on the column. */
+  private syncCrown(thread: HTMLElement): void {
+    const stage = thread.closest<HTMLElement>(VIEWPORT)?.parentElement ?? null
+    if (!stage) {
+      this.removeCrown()
+      return
+    }
+    if (this.crown && this.crown.parentElement === stage && this.crown.isConnected) {
+      if (this.crownThread !== thread) {
+        this.crownThread = thread
+        this.measureCrown()
+      }
+      return
+    }
+    this.removeCrown()
+    document.getElementById(CROWN_ID)?.remove()
+    const el = document.createElement('div')
+    el.id = CROWN_ID
+    el.setAttribute('aria-hidden', 'true')
+    stage.appendChild(el)
+    this.crown = el
+    this.crownThread = thread
+    this.measureCrown()
+    // One observer on the stage only: it fires when the pane is resized, never while a reply streams.
+    if (typeof ResizeObserver !== 'undefined') {
+      const obs = new ResizeObserver(() => this.measureCrown())
+      obs.observe(stage)
+      this.crownObs = obs
+    }
+  }
+
+  /** Write the conversation column's left edge and width (relative to the stage) for the crown's CSS. */
+  private measureCrown(): void {
+    const el = this.crown
+    const thread = this.crownThread
+    const stage = el?.parentElement
+    if (!el || !thread || !stage || !thread.isConnected) return
+    const sr = stage.getBoundingClientRect()
+    const tr = thread.getBoundingClientRect()
+    if (tr.width <= 0) return
+    const left = `${(tr.left - sr.left).toFixed(1)}px`
+    const width = `${tr.width.toFixed(1)}px`
+    if (el.style.getPropertyValue('--pg-col-left') !== left) el.style.setProperty('--pg-col-left', left)
+    if (el.style.getPropertyValue('--pg-col-w') !== width) el.style.setProperty('--pg-col-w', width)
+  }
+
+  private removeCrown(): void {
+    this.crownObs?.disconnect()
+    this.crownObs = null
+    this.crown?.remove()
+    this.crown = null
+    this.crownThread = null
   }
 
   private triggerNewChatSweep(): void {

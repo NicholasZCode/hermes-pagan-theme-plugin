@@ -34,7 +34,7 @@ function Row({ label, hint, children }: { label: string; hint: string; children:
   )
 }
 
-function Toggle({ k, label, hint }: { k: 'motion' | 'split'; label: string; hint: string }) {
+function Toggle({ k, label, hint }: { k: 'motion' | 'split' | 'agentBadge'; label: string; hint: string }) {
   const prefs = usePaganPrefs()
   return (
     <Row hint={hint} label={label}>
@@ -185,6 +185,11 @@ export function PaganControls() {
         hint="Your prompts left of the Spine of Light, Hermes’s replies right. Off snaps the spine to the left and runs the chat as one stream. You can also drag the spine far left to snap it, and back right to split again."
         k="split"
         label="Side-by-side conversation"
+      />
+      <Toggle
+        hint="Desktop’s badge at the top-left of the chat naming the agent you’re talking to. Off keeps the head of the chat to the crown alone."
+        k="agentBadge"
+        label="Show agent badge"
       />
       <Toggle
         hint="Gentle New Chat Astrolabe fade-in and Send fade-out transitions. Off also follows your system’s reduced motion."

@@ -135,6 +135,7 @@ ${P} {
   --pg-pos: 0.5;
   --pg-gap: 26px;
   --pg-rail: 34px;
+  --pg-veil: #000;
   --pg-star: none;
   --pg-star-text: none;
   --pg-caduceus: ${CADUCEUS};
@@ -297,23 +298,42 @@ ${P} [data-slot=aui_user-message-root] .composer-human-message { background: tra
 ${P} [data-slot=aui_user-message-root] [data-slot=aui_user-message-text] { text-align: right; }
 
 /* Spine of Light: pure-CSS split on wide viewports + movable drag handle (zero JS loops, zero extra :has()). */
-${P} #pagan-spine-handle { display: none; }
+${P} :is(#pagan-spine-handle, #pagan-crown) { display: none; }
+
+/* Desktop's "whose chat is this" agent badge: hidden under Pagan unless Settings → Pagan turns it back on. */
+${P}:not([data-pagan-badge='show']) [data-slot=chat-agent-chip-anchor] { display: none !important; }
+
 @media (min-width: 960px) {
-  ${P} ${CHAT_OPEN} [data-slot=aui_thread-content] { position: relative; padding-top: 58px; }
+  /* Room for the pinned crown and its veil; a pinned prompt rests just below them. */
+  ${P} ${CHAT_OPEN} [data-slot=aui_thread-content] { position: relative; padding-top: 80px; --sticky-human-top: 72px; }
   ${P} ${CHAT_OPEN} [data-slot=aui_thread-content]::before {
     content: ''; position: absolute; left: calc(var(--pg-pos) * (100% - 2rem) + 1rem); top: 50px; bottom: 24px;
     width: 2px; margin-left: -1px; pointer-events: none; opacity: 0.82;
     background: linear-gradient(var(--pg-acc), var(--pg-acc) calc(100% - 24px), transparent);
   }
-  ${P} ${CHAT_OPEN} [data-slot=aui_thread-content]::after {
-    content: ''; position: absolute; left: calc(var(--pg-pos) * (100% - 2rem) + 1rem); top: 10px;
-    width: 64px; height: 42px; margin-left: -32px; pointer-events: none;
+  /* The crown is pinned at the head of the chat (#pagan-crown, mounted beside the scroller), so it stays in
+     view however far you scroll. Its veil dissolves the lines passing beneath it; the spine ends in the crown.
+     --pg-col-left / --pg-col-w are the conversation column's left edge and width, measured on resize only. */
+  ${P} ${CHAT_OPEN} #pagan-crown {
+    display: block; position: absolute; left: 0; right: var(--portal-scrollbar-size, 0px); top: 0; height: 76px;
+    z-index: 46; pointer-events: none;
+    background: linear-gradient(var(--pg-veil), var(--pg-veil) 40px, transparent);
+    --pg-spine-x: calc(var(--pg-col-left, 0px) + var(--pg-pos) * (var(--pg-col-w, 100%) - 2rem) + 1rem);
+  }
+  ${P} ${CHAT_OPEN} #pagan-crown::before {
+    content: ''; position: absolute; left: var(--pg-spine-x); top: 50px; bottom: 0;
+    width: 2px; margin-left: -1px; opacity: 0.82;
+    background: linear-gradient(var(--pg-acc), transparent);
+  }
+  ${P} ${CHAT_OPEN} #pagan-crown::after {
+    content: ''; position: absolute; left: var(--pg-spine-x); top: 10px;
+    width: 64px; height: 42px; margin-left: -32px;
     background: var(--pg-acc); opacity: 0.88;
     -webkit-mask: var(--pg-crown) center / contain no-repeat; mask: var(--pg-crown) center / contain no-repeat;
     filter: var(--pg-star);
   }
   ${P} [data-chat-surface][data-pagan-sending] [data-slot=aui_thread-content]::before,
-  ${P} [data-chat-surface][data-pagan-sending] [data-slot=aui_thread-content]::after { opacity: 0 !important; }
+  ${P} [data-chat-surface][data-pagan-sending] #pagan-crown { opacity: 0 !important; }
   ${P} ${CHAT_OPEN} #pagan-spine-handle {
     display: block; position: absolute; left: calc(var(--pg-pos) * (100% - 2rem) + 1rem);
     top: 50px; bottom: 24px; width: 16px; margin-left: -8px; z-index: 45;
@@ -355,8 +375,8 @@ ${P} #pagan-spine-handle { display: none; }
   /* Snapped to the left: one vertical stream, the spine as a rail down the left edge. */
   ${STREAM} ${CHAT_OPEN} [data-slot=aui_thread-content] { padding-left: calc(var(--pg-rail) + var(--pg-gap)); }
   ${STREAM} ${CHAT_OPEN} [data-slot=aui_thread-content]::before,
-  ${STREAM} ${CHAT_OPEN} [data-slot=aui_thread-content]::after,
   ${STREAM} ${CHAT_OPEN} #pagan-spine-handle { left: var(--pg-rail); }
+  ${STREAM} ${CHAT_OPEN} #pagan-crown { --pg-spine-x: calc(var(--pg-col-left, 0px) + var(--pg-rail)); }
   ${STREAM} ${CHAT_OPEN} [data-slot=aui_user-message-root]::before {
     content: ''; position: absolute; left: calc(1rem - var(--pg-gap) - 4px); top: 14px; width: 8px; height: 8px; box-sizing: border-box;
     border: 1.5px solid var(--pg-acc); border-radius: 50%; background: #000; pointer-events: none;
@@ -508,6 +528,7 @@ ${L} body {${LIGHT_VARS}
   --pg-acc-dim: oklch(from var(--theme-primary) 0.8 calc(c * 0.8) h);
   --pg-star: none;
   --pg-star-text: none;
+  --pg-veil: #fff;
   color: ${INK};
 }
 ${L}, ${L} body, ${L} [data-contrib-shell] { background: #fff !important; }

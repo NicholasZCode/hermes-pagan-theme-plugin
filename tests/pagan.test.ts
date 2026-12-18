@@ -94,6 +94,8 @@ test('spine snap: dragging far left snaps to one stream, dragging back right spl
   assert.equal(DEFAULT_PREFS.split, true, 'side by side by default')
   assert.equal(sanitizePrefs({ split: false }).split, false)
   assert.equal(sanitizePrefs({ split: 'no' }).split, true)
+  assert.equal(DEFAULT_PREFS.agentBadge, false, 'the agent badge is hidden by default')
+  assert.equal(sanitizePrefs({ agentBadge: true }).agentBadge, true)
 })
 
 test('presence: clock and the voiced line', () => {
@@ -287,10 +289,18 @@ test('custom CSS: every rule is gated on Pagan, lean accents only, zero extra :h
   assert.match(css, /#pagan-spine-handle \{ display: none; \}/)
   assert.match(css, /@media \(min-width: 960px\)/)
   const chatOpen = `\\[data-chat-surface\\]:not\\(\\[data-chat-landing='true'\\]\\)`
-  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_thread-content\\] \\{ position: relative; padding-top: 58px; \\}`))
+  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_thread-content\\] \\{ position: relative; padding-top: 80px; --sticky-human-top: 72px; \\}`))
   assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_thread-content\\]::before \\{\\s*content: ''; position: absolute; left: calc\\(var\\(--pg-pos\\) \\* \\(100% - 2rem\\) \\+ 1rem\\); top: 50px; bottom: 24px;[^}]*background: linear-gradient\\(var\\(--pg-acc\\), var\\(--pg-acc\\) calc\\(100% - 24px\\), transparent\\);`))
-  assert.match(css, new RegExp(`${chatOpen} \\[data-slot=aui_thread-content\\]::after \\{\\s*content: ''; position: absolute; left: calc\\(var\\(--pg-pos\\) \\* \\(100% - 2rem\\) \\+ 1rem\\); top: 10px;\\s*width: 64px; height: 42px; margin-left: -32px; pointer-events: none;\\s*background: var\\(--pg-acc\\); opacity: 0\\.88;\\s*-webkit-mask: var\\(--pg-crown\\) center \\/ contain no-repeat; mask: var\\(--pg-crown\\) center \\/ contain no-repeat;\\s*filter: var\\(--pg-star\\);`))
-  assert.match(css, /\[data-chat-surface\]\[data-pagan-sending\] \[data-slot=aui_thread-content\]::before,\s*[^\n]*\[data-chat-surface\]\[data-pagan-sending\] \[data-slot=aui_thread-content\]::after \{ opacity: 0 !important; \}/)
+  // The crown is pinned at the head of the chat with a veil beneath it; the spine ends in the crown.
+  assert.doesNotMatch(css, /aui_thread-content\]::after/)
+  assert.match(css, new RegExp(`${chatOpen} #pagan-crown \\{\\s*display: block; position: absolute; left: 0; right: var\\(--portal-scrollbar-size, 0px\\); top: 0; height: 76px;\\s*z-index: 46; pointer-events: none;\\s*background: linear-gradient\\(var\\(--pg-veil\\), var\\(--pg-veil\\) 40px, transparent\\);\\s*--pg-spine-x: calc\\(var\\(--pg-col-left, 0px\\) \\+ var\\(--pg-pos\\) \\* \\(var\\(--pg-col-w, 100%\\) - 2rem\\) \\+ 1rem\\);`))
+  assert.match(css, new RegExp(`${chatOpen} #pagan-crown::before \\{\\s*content: ''; position: absolute; left: var\\(--pg-spine-x\\); top: 50px; bottom: 0;`))
+  assert.match(css, new RegExp(`${chatOpen} #pagan-crown::after \\{\\s*content: ''; position: absolute; left: var\\(--pg-spine-x\\); top: 10px;\\s*width: 64px; height: 42px; margin-left: -32px;\\s*background: var\\(--pg-acc\\); opacity: 0\\.88;\\s*-webkit-mask: var\\(--pg-crown\\) center \\/ contain no-repeat; mask: var\\(--pg-crown\\) center \\/ contain no-repeat;\\s*filter: var\\(--pg-star\\);`))
+  assert.match(css, /--pg-veil:\s*#000;/)
+  assert.match(css, /--pg-veil:\s*#fff;/)
+  assert.match(css, /:is\(#pagan-spine-handle, #pagan-crown\) \{ display: none; \}/)
+  assert.match(css, /:not\(\[data-pagan-badge='show'\]\) \[data-slot=chat-agent-chip-anchor\] \{ display: none !important; \}/)
+  assert.match(css, /\[data-chat-surface\]\[data-pagan-sending\] \[data-slot=aui_thread-content\]::before,\s*[^\n]*\[data-chat-surface\]\[data-pagan-sending\] #pagan-crown \{ opacity: 0 !important; \}/)
   assert.match(css, new RegExp(`${chatOpen} #pagan-spine-handle \\{\\s*display: block; position: absolute; left: calc\\(var\\(--pg-pos\\) \\* \\(100% - 2rem\\) \\+ 1rem\\);\\s*top: 50px; bottom: 24px; width: 16px; margin-left: -8px; z-index: 45;\\s*cursor: col-resize; touch-action: none; outline: none; background: transparent;\\s*\\}`))
   assert.match(css, new RegExp(`${chatOpen} #pagan-spine-handle::after \\{\\s*content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 4px; margin-left: -2px;\\s*border-radius: 2px; pointer-events: none; opacity: 0; transition: opacity 0\\.18s ease;\\s*background: linear-gradient\\(var\\(--pg-acc\\), var\\(--pg-acc\\) calc\\(100% - 24px\\), transparent\\);\\s*box-shadow: 0 0 10px 2px color-mix\\(in srgb, var\\(--pg-acc\\) 75%, transparent\\), 0 0 22px 4px color-mix\\(in srgb, var\\(--pg-acc\\) 35%, transparent\\);\\s*\\}`))
   assert.match(css, new RegExp(`${chatOpen} #pagan-spine-handle:is\\(:hover, :focus-visible, \\[data-dragging\\]\\)::after \\{ opacity: 1; \\}`))
@@ -312,6 +322,7 @@ test('custom CSS: every rule is gated on Pagan, lean accents only, zero extra :h
   assert.match(css, /--pg-rail:\s*34px;/)
   assert.match(css, new RegExp(`${stream} ${chatOpen} \\[data-slot=aui_thread-content\\] \\{ padding-left: calc\\(var\\(--pg-rail\\) \\+ var\\(--pg-gap\\)\\); \\}`))
   assert.match(css, new RegExp(`${stream} ${chatOpen} #pagan-spine-handle \\{ left: var\\(--pg-rail\\); \\}`))
+  assert.match(css, new RegExp(`${stream} ${chatOpen} #pagan-crown \\{ --pg-spine-x: calc\\(var\\(--pg-col-left, 0px\\) \\+ var\\(--pg-rail\\)\\); \\}`))
   assert.match(css, new RegExp(`${stream} ${chatOpen} \\[data-slot=aui_response-group\\]::after \\{`))
   assert.match(css, new RegExp(`${stream} ${chatOpen} \\[data-slot=aui_user-message-root\\]::before \\{`))
   assert.match(css, new RegExp(`\\[data-pagan-mode='light'\\] ${chatOpen} \\[data-slot=aui_user-message-root\\] \\.composer-human-message::after \\{ background: #fff; \\}`))
@@ -706,6 +717,14 @@ test('screen transitions: Horizontal Close -> Open Aperture, microtask first-sen
   assert.match(orrerySrc, /e\.key === 'Home'/)
   // Snap to one stream: persisted split pref mirrored to <html data-pagan-spine='stream'>, cleared on deactivate
   assert.match(orrerySrc, /const SPINE_MODE_ATTR = 'data-pagan-spine'/)
+  // Agent badge pref mirrored to <html data-pagan-badge='show'>; pinned crown mounted beside the scroller
+  assert.match(orrerySrc, /const BADGE_ATTR = 'data-pagan-badge'/)
+  assert.match(orrerySrc, /root\.setAttribute\(BADGE_ATTR, 'show'\)/)
+  assert.match(orrerySrc, /document\.documentElement\.removeAttribute\(BADGE_ATTR\)/)
+  assert.match(orrerySrc, /const CROWN_ID = 'pagan-crown'/)
+  assert.match(orrerySrc, /thread\.closest<HTMLElement>\(VIEWPORT\)\?\.parentElement/)
+  assert.match(orrerySrc, /obs\.observe\(stage\)/)
+  assert.match(orrerySrc, /this\.crownObs\?\.disconnect\(\)/)
   assert.match(orrerySrc, /const step = spineDrag\(raw, this\.spineSnapped\(\)\)/)
   assert.match(orrerySrc, /updatePrefs\(\{ split: !snapped \}\)/)
   assert.match(orrerySrc, /root\.setAttribute\(SPINE_MODE_ATTR, 'stream'\)/)

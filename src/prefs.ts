@@ -19,6 +19,8 @@ export interface PaganPrefs {
   /** Side by side (prompts left of the spine, replies right). Off: the spine snaps to the left edge
    *  and the conversation runs as one vertical stream. */
   split: boolean
+  /** Desktop's agent badge at the top-left of the chat; hidden under Pagan unless turned on. */
+  agentBadge: boolean
 }
 
 export const DEFAULT_PREFS: PaganPrefs = {
@@ -29,7 +31,8 @@ export const DEFAULT_PREFS: PaganPrefs = {
   presence: true,
   motion: true,
   chatsFolded: false,
-  split: true
+  split: true,
+  agentBadge: false
 }
 
 export const TONE_CHOICES: ReadonlyArray<readonly [ToneChoice, string]> = [
@@ -64,7 +67,8 @@ export function sanitizePrefs(raw: unknown): PaganPrefs {
     presence: bool(v.presence, DEFAULT_PREFS.presence),
     motion: bool(v.motion, DEFAULT_PREFS.motion),
     chatsFolded: bool(v.chatsFolded, DEFAULT_PREFS.chatsFolded),
-    split: bool(v.split, DEFAULT_PREFS.split)
+    split: bool(v.split, DEFAULT_PREFS.split),
+    agentBadge: bool(v.agentBadge, DEFAULT_PREFS.agentBadge)
   }
 }
 

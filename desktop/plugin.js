@@ -214,7 +214,8 @@ var DEFAULT_PREFS = {
   presence: true,
   motion: true,
   chatsFolded: false,
-  split: true
+  split: true,
+  agentBadge: false
 };
 var TONE_CHOICES = [
   ["sun", "Sun"],
@@ -237,7 +238,8 @@ function sanitizePrefs(raw) {
     presence: bool(v.presence, DEFAULT_PREFS.presence),
     motion: bool(v.motion, DEFAULT_PREFS.motion),
     chatsFolded: bool(v.chatsFolded, DEFAULT_PREFS.chatsFolded),
-    split: bool(v.split, DEFAULT_PREFS.split)
+    split: bool(v.split, DEFAULT_PREFS.split),
+    agentBadge: bool(v.agentBadge, DEFAULT_PREFS.agentBadge)
   };
 }
 function migrateLegacyPrefs(raw) {
@@ -523,6 +525,9 @@ var SPINE_HANDLE_ID = "pagan-spine-handle";
 var SPINE_POS_VAR = "--pg-pos";
 var SPINE_DEFAULT_POS = 0.5;
 var SPINE_MODE_ATTR = "data-pagan-spine";
+var BADGE_ATTR = "data-pagan-badge";
+var CROWN_ID = "pagan-crown";
+var VIEWPORT = "[data-slot='aui_thread-viewport']";
 var SPINE_RAIL_VAR = "--pg-rail";
 var SPINE_RAIL_DEFAULT = 34;
 var SPINE_TITLE_SPLIT = "Drag to move the spine \xB7 Drag far left to snap into one stream \xB7 Double-click to re-centre";
@@ -653,6 +658,9 @@ var PaganOrrery = class {
   apertureTimer = null;
   apertureSweepAt = 0;
   spineHandle = null;
+  crown = null;
+  crownThread = null;
+  crownObs = null;
   attach(ctx) {
     this.ctx = ctx;
   }
@@ -800,6 +808,8 @@ var PaganOrrery = class {
     document.getElementById(SPINE_HANDLE_ID)?.remove();
     document.documentElement.style.removeProperty(SPINE_POS_VAR);
     document.documentElement.removeAttribute(SPINE_MODE_ATTR);
+    document.documentElement.removeAttribute(BADGE_ATTR);
+    document.getElementById(CROWN_ID)?.remove();
     this.clearSyncTimers();
     this.resizeTimer?.();
     this.resizeTimer = null;
@@ -902,7 +912,7 @@ var PaganOrrery = class {
     const br = bar ? bar.getBoundingClientRect() : null;
     return br && br.height > 0 ? br.bottom - sr.top + 30 : H * 0.62;
   }
-  /** Visible spine crown box (64x42 at top of chat surface + 10px, centered at `--pg-pos`, default 50%). */
+  /** Pinned crown box (64x42, 10px below the top of the chat scroller, centered on the spine at `--pg-pos`). */
   spineCrownBox(surface) {
     const sr = surface.getBoundingClientRect();
     if (sr.width < SPINE_MIN_WIDTH) return null;
@@ -916,7 +926,8 @@ var PaganOrrery = class {
     const rootCs = getComputedStyle(document.documentElement);
     const pos = parseFloat(rootCs.getPropertyValue(SPINE_POS_VAR)) || SPINE_DEFAULT_POS;
     const spineX = this.spineSnapped() ? tr.left - sr.left + (parseFloat(rootCs.getPropertyValue(SPINE_RAIL_VAR)) || SPINE_RAIL_DEFAULT) : tr.left - sr.left + pl + Math.max(0, tr.width - pl - pr) * pos;
-    const topY = Math.max(10, tr.top - sr.top + 10);
+    const vr = (thread.closest(VIEWPORT) ?? thread).getBoundingClientRect();
+    const topY = Math.max(10, vr.top - sr.top + 10);
     return {
       x: spineX - STAFF_CROWN.w / 2,
       y: topY,
@@ -1225,9 +1236,14 @@ var PaganOrrery = class {
     if (this.spineSnapped() === snapped) return;
     updatePrefs({ split: !snapped });
   }
-  /** Mirror the `split` pref onto `<html>` for the theme's CSS (same-value writes skipped). */
+  /** Mirror the `split` and `agentBadge` prefs onto `<html>` for the theme's CSS (same-value writes skipped). */
   applySpineMode() {
     const root = document.documentElement;
+    const badge = getPrefs().agentBadge;
+    if (badge !== root.hasAttribute(BADGE_ATTR)) {
+      if (badge) root.setAttribute(BADGE_ATTR, "show");
+      else root.removeAttribute(BADGE_ATTR);
+    }
     const snapped = this.spineSnapped();
     if (snapped !== root.hasAttribute(SPINE_MODE_ATTR)) {
       if (snapped) root.setAttribute(SPINE_MODE_ATTR, "stream");
@@ -1318,16 +1334,70 @@ var PaganOrrery = class {
       this.removeSpineHandle();
       return;
     }
-    if (this.spineHandle && this.spineHandle.parentElement === thread && this.spineHandle.isConnected) return;
-    this.removeSpineHandle();
-    document.getElementById(SPINE_HANDLE_ID)?.remove();
-    const handle = this.createSpineHandle();
-    thread.appendChild(handle);
-    this.spineHandle = handle;
+    if (!(this.spineHandle && this.spineHandle.parentElement === thread && this.spineHandle.isConnected)) {
+      this.spineHandle?.remove();
+      this.spineHandle = null;
+      document.getElementById(SPINE_HANDLE_ID)?.remove();
+      const handle = this.createSpineHandle();
+      thread.appendChild(handle);
+      this.spineHandle = handle;
+    }
+    this.syncCrown(thread);
   }
   removeSpineHandle() {
     this.spineHandle?.remove();
     this.spineHandle = null;
+    this.removeCrown();
+  }
+  /** Mount the pinned crown beside the chat scroller (its non-scrolling parent) and keep it on the column. */
+  syncCrown(thread) {
+    const stage = thread.closest(VIEWPORT)?.parentElement ?? null;
+    if (!stage) {
+      this.removeCrown();
+      return;
+    }
+    if (this.crown && this.crown.parentElement === stage && this.crown.isConnected) {
+      if (this.crownThread !== thread) {
+        this.crownThread = thread;
+        this.measureCrown();
+      }
+      return;
+    }
+    this.removeCrown();
+    document.getElementById(CROWN_ID)?.remove();
+    const el = document.createElement("div");
+    el.id = CROWN_ID;
+    el.setAttribute("aria-hidden", "true");
+    stage.appendChild(el);
+    this.crown = el;
+    this.crownThread = thread;
+    this.measureCrown();
+    if (typeof ResizeObserver !== "undefined") {
+      const obs = new ResizeObserver(() => this.measureCrown());
+      obs.observe(stage);
+      this.crownObs = obs;
+    }
+  }
+  /** Write the conversation column's left edge and width (relative to the stage) for the crown's CSS. */
+  measureCrown() {
+    const el = this.crown;
+    const thread = this.crownThread;
+    const stage = el?.parentElement;
+    if (!el || !thread || !stage || !thread.isConnected) return;
+    const sr = stage.getBoundingClientRect();
+    const tr = thread.getBoundingClientRect();
+    if (tr.width <= 0) return;
+    const left = `${(tr.left - sr.left).toFixed(1)}px`;
+    const width = `${tr.width.toFixed(1)}px`;
+    if (el.style.getPropertyValue("--pg-col-left") !== left) el.style.setProperty("--pg-col-left", left);
+    if (el.style.getPropertyValue("--pg-col-w") !== width) el.style.setProperty("--pg-col-w", width);
+  }
+  removeCrown() {
+    this.crownObs?.disconnect();
+    this.crownObs = null;
+    this.crown?.remove();
+    this.crown = null;
+    this.crownThread = null;
   }
   triggerNewChatSweep() {
     if (!this.running) return;
@@ -1822,6 +1892,7 @@ ${P} {
   --pg-pos: 0.5;
   --pg-gap: 26px;
   --pg-rail: 34px;
+  --pg-veil: #000;
   --pg-star: none;
   --pg-star-text: none;
   --pg-caduceus: ${CADUCEUS};
@@ -1982,23 +2053,42 @@ ${P} [data-slot=aui_user-message-root] .composer-human-message { background: tra
 ${P} [data-slot=aui_user-message-root] [data-slot=aui_user-message-text] { text-align: right; }
 
 /* Spine of Light: pure-CSS split on wide viewports + movable drag handle (zero JS loops, zero extra :has()). */
-${P} #pagan-spine-handle { display: none; }
+${P} :is(#pagan-spine-handle, #pagan-crown) { display: none; }
+
+/* Desktop's "whose chat is this" agent badge: hidden under Pagan unless Settings \u2192 Pagan turns it back on. */
+${P}:not([data-pagan-badge='show']) [data-slot=chat-agent-chip-anchor] { display: none !important; }
+
 @media (min-width: 960px) {
-  ${P} ${CHAT_OPEN} [data-slot=aui_thread-content] { position: relative; padding-top: 58px; }
+  /* Room for the pinned crown and its veil; a pinned prompt rests just below them. */
+  ${P} ${CHAT_OPEN} [data-slot=aui_thread-content] { position: relative; padding-top: 80px; --sticky-human-top: 72px; }
   ${P} ${CHAT_OPEN} [data-slot=aui_thread-content]::before {
     content: ''; position: absolute; left: calc(var(--pg-pos) * (100% - 2rem) + 1rem); top: 50px; bottom: 24px;
     width: 2px; margin-left: -1px; pointer-events: none; opacity: 0.82;
     background: linear-gradient(var(--pg-acc), var(--pg-acc) calc(100% - 24px), transparent);
   }
-  ${P} ${CHAT_OPEN} [data-slot=aui_thread-content]::after {
-    content: ''; position: absolute; left: calc(var(--pg-pos) * (100% - 2rem) + 1rem); top: 10px;
-    width: 64px; height: 42px; margin-left: -32px; pointer-events: none;
+  /* The crown is pinned at the head of the chat (#pagan-crown, mounted beside the scroller), so it stays in
+     view however far you scroll. Its veil dissolves the lines passing beneath it; the spine ends in the crown.
+     --pg-col-left / --pg-col-w are the conversation column's left edge and width, measured on resize only. */
+  ${P} ${CHAT_OPEN} #pagan-crown {
+    display: block; position: absolute; left: 0; right: var(--portal-scrollbar-size, 0px); top: 0; height: 76px;
+    z-index: 46; pointer-events: none;
+    background: linear-gradient(var(--pg-veil), var(--pg-veil) 40px, transparent);
+    --pg-spine-x: calc(var(--pg-col-left, 0px) + var(--pg-pos) * (var(--pg-col-w, 100%) - 2rem) + 1rem);
+  }
+  ${P} ${CHAT_OPEN} #pagan-crown::before {
+    content: ''; position: absolute; left: var(--pg-spine-x); top: 50px; bottom: 0;
+    width: 2px; margin-left: -1px; opacity: 0.82;
+    background: linear-gradient(var(--pg-acc), transparent);
+  }
+  ${P} ${CHAT_OPEN} #pagan-crown::after {
+    content: ''; position: absolute; left: var(--pg-spine-x); top: 10px;
+    width: 64px; height: 42px; margin-left: -32px;
     background: var(--pg-acc); opacity: 0.88;
     -webkit-mask: var(--pg-crown) center / contain no-repeat; mask: var(--pg-crown) center / contain no-repeat;
     filter: var(--pg-star);
   }
   ${P} [data-chat-surface][data-pagan-sending] [data-slot=aui_thread-content]::before,
-  ${P} [data-chat-surface][data-pagan-sending] [data-slot=aui_thread-content]::after { opacity: 0 !important; }
+  ${P} [data-chat-surface][data-pagan-sending] #pagan-crown { opacity: 0 !important; }
   ${P} ${CHAT_OPEN} #pagan-spine-handle {
     display: block; position: absolute; left: calc(var(--pg-pos) * (100% - 2rem) + 1rem);
     top: 50px; bottom: 24px; width: 16px; margin-left: -8px; z-index: 45;
@@ -2040,8 +2130,8 @@ ${P} #pagan-spine-handle { display: none; }
   /* Snapped to the left: one vertical stream, the spine as a rail down the left edge. */
   ${STREAM} ${CHAT_OPEN} [data-slot=aui_thread-content] { padding-left: calc(var(--pg-rail) + var(--pg-gap)); }
   ${STREAM} ${CHAT_OPEN} [data-slot=aui_thread-content]::before,
-  ${STREAM} ${CHAT_OPEN} [data-slot=aui_thread-content]::after,
   ${STREAM} ${CHAT_OPEN} #pagan-spine-handle { left: var(--pg-rail); }
+  ${STREAM} ${CHAT_OPEN} #pagan-crown { --pg-spine-x: calc(var(--pg-col-left, 0px) + var(--pg-rail)); }
   ${STREAM} ${CHAT_OPEN} [data-slot=aui_user-message-root]::before {
     content: ''; position: absolute; left: calc(1rem - var(--pg-gap) - 4px); top: 14px; width: 8px; height: 8px; box-sizing: border-box;
     border: 1.5px solid var(--pg-acc); border-radius: 50%; background: #000; pointer-events: none;
@@ -2190,6 +2280,7 @@ ${L} body {${LIGHT_VARS}
   --pg-acc-dim: oklch(from var(--theme-primary) 0.8 calc(c * 0.8) h);
   --pg-star: none;
   --pg-star-text: none;
+  --pg-veil: #fff;
   color: ${INK};
 }
 ${L}, ${L} body, ${L} [data-contrib-shell] { background: #fff !important; }
@@ -2413,6 +2504,14 @@ function PaganControls() {
         hint: "Your prompts left of the Spine of Light, Hermes\u2019s replies right. Off snaps the spine to the left and runs the chat as one stream. You can also drag the spine far left to snap it, and back right to split again.",
         k: "split",
         label: "Side-by-side conversation"
+      }
+    ),
+    /* @__PURE__ */ jsx(
+      Toggle,
+      {
+        hint: "Desktop\u2019s badge at the top-left of the chat naming the agent you\u2019re talking to. Off keeps the head of the chat to the crown alone.",
+        k: "agentBadge",
+        label: "Show agent badge"
       }
     ),
     /* @__PURE__ */ jsx(
