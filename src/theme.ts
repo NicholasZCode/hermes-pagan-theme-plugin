@@ -367,6 +367,10 @@ ${P}:not([data-pagan-badge='show']) [data-slot=chat-agent-chip-anchor] { display
     content: ''; position: absolute; left: calc(-1 * var(--pg-gap) - 5px); top: 3px; width: 9px; height: 9px;
     background: var(--pg-acc); transform: rotate(45deg); filter: var(--pg-star);
   }
+  /* Desktop's "Self-improvement review" note is its own row, not part of the reply: keep it on Hermes's side. */
+  ${SPLIT} ${CHAT_OPEN} [data-slot=aui_system-message-root][data-review-entrance] {
+    width: auto; max-width: none; margin-left: calc(var(--pg-pos) * 100% + var(--pg-gap));
+  }
   ${SPLIT} ${CHAT_OPEN} [data-slot=tool-approval-stack] {
     position: relative; z-index: 3; width: min(400px, 92%); max-width: none;
     margin-left: clamp(0px, calc(var(--pg-pos) * 100% - min(200px, 46%)), calc(100% - min(400px, 92%)));
@@ -409,16 +413,19 @@ ${P} [data-slot=tool-block][data-tool-row] [data-slot=tool-glyph] { display: non
 ${P} [data-slot=tool-duration], ${P} [data-slot=activity-timer] { font-family: var(--dt-font-mono); }
 ${P} [data-slot=aui_turn-work-summary] [data-slot=disclosure-row-toggle] { border: 1px solid var(--pg-acc-dim); border-radius: 999px; padding: 2px 10px; font: 500 10px/1.6 var(--pg-caps); letter-spacing: 0.14em; text-transform: uppercase; }
 
-/* Chat transcript scrollbar: ribbon-bookmark thumb scoped strictly to the thread viewport. */
-${P} [data-slot=aui_thread-viewport] { scrollbar-width: auto; scrollbar-color: auto; }
-${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar { width: 12px; height: 12px; }
+/* Chat transcript scrollbar: a slim "thread of light" thumb (a 2px gold line that tapers at both ends, like the spine)
+   in a 10px hit area; it thickens and brightens on hover/drag. Scoped strictly to the thread viewport. */
+${P} [data-slot=aui_thread-viewport] { scrollbar-width: auto; scrollbar-color: auto; --pg-scroll: color-mix(in srgb, var(--pg-acc) 70%, transparent); }
+${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar { width: 10px; height: 10px; }
 ${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-track, ${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-corner { background: transparent; }
 ${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-thumb {
-  border: 0; border-radius: 0; padding: 0 2px; background-origin: content-box; background-clip: content-box;
-  background:
-    linear-gradient(to bottom right, var(--pg-acc) 50%, transparent 50%) left bottom / 50% 7px no-repeat,
-    linear-gradient(to bottom left, var(--pg-acc) 50%, transparent 50%) right bottom / 50% 7px no-repeat,
-    linear-gradient(var(--pg-acc), var(--pg-acc)) center top / 100% calc(100% - 7px) no-repeat;
+  min-height: 48px; border: solid transparent; border-width: 0 4px; border-radius: 0; background-clip: padding-box;
+  background: linear-gradient(transparent, var(--pg-scroll) 12px, var(--pg-scroll) calc(100% - 12px), transparent);
+}
+${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-thumb:hover,
+${P} [data-slot=aui_thread-viewport]::-webkit-scrollbar-thumb:active {
+  border-width: 0 3px;
+  background: linear-gradient(transparent, var(--pg-acc) 12px, var(--pg-acc) calc(100% - 12px), transparent);
 }
 
 /* New chat landing: dead-center crown seat, hide Desktop's newcomer greeting, reserve crown space for #pagan-orrery, show principle. */
