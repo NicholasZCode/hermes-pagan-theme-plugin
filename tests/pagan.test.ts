@@ -326,6 +326,11 @@ test('custom CSS: every rule is gated on Pagan, lean accents only, zero extra :h
   assert.match(css, new RegExp(`${stream} ${chatOpen} \\[data-slot=aui_response-group\\]::after \\{`))
   assert.match(css, new RegExp(`${stream} ${chatOpen} \\[data-slot=aui_user-message-root\\]::before \\{`))
   assert.match(css, new RegExp(`\\[data-pagan-mode='light'\\] ${chatOpen} \\[data-slot=aui_user-message-root\\] \\.composer-human-message::after \\{ background: #fff; \\}`))
+  // Self-improvement review row stays on Hermes's side of the spine (split only).
+  assert.match(css, new RegExp(`${split} ${chatOpen} \\[data-slot=aui_system-message-root\\]\\[data-review-entrance\\] \\{\\s*width: auto; max-width: none; margin-left: calc\\(var\\(--pg-pos\\) \\* 100% \\+ var\\(--pg-gap\\)\\);`))
+  // Slim scrollbar: 10px hit area, no bookmark swallowtail.
+  assert.match(css, /\[data-slot=aui_thread-viewport\]::-webkit-scrollbar \{ width: 10px; height: 10px; \}/)
+  assert.doesNotMatch(css, /left bottom \/ 50% 7px/)
   // Chat transcript scrollbar: strictly scoped to [data-slot=aui_thread-viewport], never universal/unscoped.
   assert.match(css, /\[data-slot=aui_thread-viewport\]::-webkit-scrollbar-thumb/)
   assert.doesNotMatch(css, /\*\s*::-webkit-scrollbar/)
